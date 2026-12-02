@@ -33,6 +33,10 @@ class Booking extends Model
         'appointment_date',
         'start_time',
         'end_time',
+        'cancelled_at',
+        'cancelled_by',
+        'cancel_reason',
+        'free_cancellation',
     ];
 
     protected $casts = [
@@ -43,6 +47,8 @@ class Booking extends Model
         'arrival_attempts' => 'integer',
         'arrival_locked_at' => 'datetime',
         'arrival_confirmed_at' => 'datetime',
+        'cancelled_at' => 'datetime',
+        'free_cancellation' => 'boolean',
     ];
 
     /**
@@ -87,6 +93,25 @@ class Booking extends Model
         $start = $this->startsAt();
 
         return in_array($this->status, ['pending', 'ongoing'], true)
+            && $start !== null && now()->gte($start);
+    }
+
+    /**
+     * Staff checkout is the only way a booking becomes completed (booking
+     * lifecycle fix D1). Allowed once the session was started (ongoing), or
+     * once the start time has passed for a booking nobody started yet (Q3-A:
+     * checkout from pending records start and finish in one step). Stays
+     * allowed after the end time — the clock never closes a booking.
+     */
+    public function canBeCheckedOut(): bool
+    {
+        if ($this->status === 'ongoing') {
+            return true;
+        }
+
+        $start = $this->startsAt();
+
+        return in_array($this->status, ['reserved', 'pending'], true)
             && $start !== null && now()->gte($start);
     }
 
@@ -137,6 +162,100 @@ class Booking extends Model
         return $this->arrival_confirmed_at !== null;
     }
 
+    /** When the appointment ends, in app time. Null when the date or time is missing. */
+    public function endsAt(): ?Carbon
+    {
+        if (! $this->appointment_date || blank($this->end_time)) {
+            return null;
+        }
+
+        return Carbon::parse($this->appointment_date->toDateString().' '.$this->end_time);
+    }
+
+    /**
+     * Still open after its end time: nobody checked it out, marked a no-show or
+     * cancelled it (booking lifecycle fix D3). Derived, not a stored status.
+     */
+    public function isOverdue(): bool
+    {
+        $end = $this->endsAt();
+
+        return in_array($this->status, self::ACTIVE_STATUSES, true)
+            && $end !== null && now()->gte($end);
+    }
+
+    /** Same rule as isOverdue(), as a query (portable between MySQL and SQLite). */
+    public function scopeOverdue($query)
+    {
+        $now = now();
+
+        return $query
+            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->whereNotNull('end_time')
+            ->where(function ($q) use ($now) {
+                $q->whereDate('appointment_date', '<', $now->toDateString())
+                    ->orWhere(function ($q2) use ($now) {
+                        $q2->whereDate('appointment_date', $now->toDateString())
+                            ->where('end_time', '<=', $now->format('H:i:s'));
+                    });
+            });
+    }
+
+    /** Its start time hasn't come yet (reschedule requests expire at the start, D5). */
+    public function scopeNotStarted($query)
+    {
+        $now = now();
+
+        return $query->where(function ($q) use ($now) {
+            $q->whereDate('appointment_date', '>', $now->toDateString())
+                ->orWhere(function ($q2) use ($now) {
+                    $q2->whereDate('appointment_date', $now->toDateString())
+                        ->where('start_time', '>', $now->format('H:i:s'));
+                });
+        });
+    }
+
+    /** Not past its end time yet (the opposite time test of scopeOverdue). */
+    public function scopeNotEnded($query)
+    {
+        $now = now();
+
+        return $query->where(function ($q) use ($now) {
+            $q->whereDate('appointment_date', '>', $now->toDateString())
+                ->orWhere(function ($q2) use ($now) {
+                    $q2->whereDate('appointment_date', $now->toDateString())
+                        ->where('end_time', '>', $now->format('H:i:s'));
+                });
+        });
+    }
+
+    /**
+     * Why staff can't check this booking out yet, or null when they can.
+     * Q5-A: a therapist must be credited. D4: an online home visit needs its
+     * arrival confirmed (by code, or by hand with a reason) first.
+     */
+    public function checkoutBlocker(): ?string
+    {
+        if ($this->therapist_id === null) {
+            return 'Assign a therapist first.';
+        }
+
+        if ($this->requiresArrivalCode() && ! $this->isArrivalConfirmed()) {
+            return "Confirm the therapist's arrival first.";
+        }
+
+        return null;
+    }
+
+    /** Arrival recorded after the appointment ended (Q6-B: shown as "Confirmed late"). */
+    public function arrivalConfirmedLate(): bool
+    {
+        $end = $this->endsAt();
+
+        return $this->arrival_confirmed_at !== null && $end !== null
+            && $this->arrival_confirmed_at->gt($end);
+    }
+
     /** When the appointment starts, in app time. Null when the date or time is missing. */
     public function startsAt(): ?Carbon
     {
@@ -149,8 +268,8 @@ class Booking extends Model
 
     /**
      * A customer can ask to reschedule only before the appointment starts.
-     * 'pending' and 'ongoing' are clock-driven (start time reached), so only
-     * 'reserved' qualifies, and the start time is checked too in case the
+     * 'pending' (start time reached, set by the clock) and 'ongoing' (started
+     * by staff) both mean it has begun, so only 'reserved' qualifies, and the start time is checked too in case the
      * status sync hasn't run yet. Web, the app API and the details screen all
      * read this one rule.
      */
@@ -272,6 +391,18 @@ class Booking extends Model
     public function latestReassignmentRequest()
     {
         return $this->hasOne(ReassignmentRequest::class)->latestOfMany();
+    }
+
+    /** The online payment this booking came from (null for walk-ins and old rows). */
+    public function reservation(): HasOne
+    {
+        return $this->hasOne(OnlineReservationPayment::class, 'booking_id');
+    }
+
+    /** Money owed back after a cancellation (customer cancellation, Nov 2026). */
+    public function refund(): HasOne
+    {
+        return $this->hasOne(BookingRefund::class);
     }
 
     public function rating(): HasOne

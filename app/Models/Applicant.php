@@ -24,6 +24,8 @@ class Applicant extends Model
         'branch_id',
         'position_applied',
         'availability',
+        'schedule_fit',
+        'schedule_fit_note',
         'source',
         'gender',
         'date_of_birth',
@@ -42,11 +44,15 @@ class Applicant extends Model
         'phone',
         'notes',
         'status',
+        'privacy_consent_version',
+        'privacy_consent_at',
     ];
 
     protected $casts = [
         'date_of_birth' => 'date',
         'expected_start_date' => 'date',
+        'privacy_consent_at' => 'datetime',
+        'schedule_fit' => 'boolean',
         'deleted_at' => 'datetime',
     ];
 

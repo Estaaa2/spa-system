@@ -44,6 +44,9 @@ final class Sidebar
         'finance_head' => ['pay-runs', 'revenue', 'billing'],
     ];
 
+    /** Any of these opens Attendance & Leave for someone without a staff record (route gate open-attendance-page). */
+    public const ATTENDANCE_PERMISSIONS = ['view attendance', 'view leave requests', 'create leave requests', 'edit leave requests'];
+
     /** @var array<string, bool> */
     private array $features = [];
 
@@ -67,14 +70,62 @@ final class Sidebar
         return (new self($user, $user->spa, $currentBranch, $branchLocked, $request ?? request()))->assemble();
     }
 
+    /**
+     * build(), memoized on the request (help guides Phase 1). The layout, the
+     * page header's Help button and the Help page all need the sidebar; a page's
+     * content renders before the layout's navigation, so whichever asks first
+     * builds it and the others reuse it. Keyed by user, branch and lock state,
+     * so a different context never gets a stale copy.
+     */
+    public static function cached(User $user, ?Branch $currentBranch, bool $branchLocked, ?Request $request = null): array
+    {
+        $request ??= request();
+        $key = 'levictas.sidebar.'.$user->id.'.'.($currentBranch?->id ?? 0).'.'.(int) $branchLocked;
+
+        if (! $request->attributes->has($key)) {
+            $request->attributes->set($key, self::build($user, $currentBranch, $branchLocked, $request));
+        }
+
+        return $request->attributes->get($key);
+    }
+
+    /** The sidebar for this request, with the branch resolved the way login and the layout do. */
+    public static function forCurrentRequest(User $user): array
+    {
+        [$branch, $locked] = self::branchContext($user);
+
+        return self::cached($user, $branch, $locked);
+    }
+
     /** First page a staff member should land on after login (answer P4). */
     public static function landingUrl(User $user): string
+    {
+        [$branch, $locked] = self::branchContext($user);
+
+        return self::build($user, $branch, $locked)['landingUrl'] ?? route('profile.edit');
+    }
+
+    /** @return list<array> every link in a built sidebar (top, then each zone), groups flattened */
+    public static function links(array $nav): array
+    {
+        $out = $nav['top'] ?? [];
+        foreach ($nav['zones'] ?? [] as $zone) {
+            foreach ($zone['items'] as $item) {
+                array_push($out, ...($item['type'] === 'link' ? [$item] : $item['links']));
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return array{0: ?Branch, 1: bool} the current branch and whether it is locked */
+    private static function branchContext(User $user): array
     {
         $branchId = $user->currentBranchId();
         $branch = $branchId ? Branch::query()->find($branchId) : null;
         $locked = $branch && $user->spa?->hasAccess() ? $branch->lockReason() !== null : false;
 
-        return self::build($user, $branch, $locked)['landingUrl'] ?? route('profile.edit');
+        return [$branch, $locked];
     }
 
     // ── Assembly ────────────────────────────────────────────────────────────
@@ -262,12 +313,14 @@ final class Sidebar
             ]],
             'people' => ['branch', 'People', 'fa-users', [
                 $can('view staff') ? $this->link('staff', 'Staff', 'staff.index', ['staff.*'], 'fa-users') : null,
-                ($can('view attendance') || $can('view leave requests') || $can('create leave requests') || $can('edit leave requests'))
+                // Same rule as the route gate open-attendance-page (Phase 6.3: every active staff member).
+                \Illuminate\Support\Facades\Gate::forUser($this->user)->allows('open-attendance-page')
                     ? $this->link('attendance', 'Attendance & Leave', 'attendance.index', ['attendance.*'], 'fa-user-clock') : null,
                 ($this->feature('manpower') && $can('view deployments'))
                     ? $this->link('deployment', 'Staff Deployment', 'deployment.index', ['deployment.*'], 'fa-people-arrows') : null,
             ]],
             'hiring' => ['branch', 'Hiring', 'fa-user-plus', $this->feature('manpower') ? [
+                $can('view hiring') ? $this->link('job-openings', 'Job Openings', 'job-openings.index', ['job-openings.*'], 'fa-bullhorn') : null,
                 $can('view hiring') ? $this->link('hiring', 'Application Form', 'hiring.index', ['hiring.*'], 'fa-file-signature') : null,
                 $can('view applications') ? $this->link('applicants', 'Applicants', 'applications.index', ['applications.*'], 'fa-id-card') : null,
                 $can('view interviews') ? $this->link('interviews', 'Interviews', 'interviews.index', ['interviews.*'], 'fa-comments') : null,

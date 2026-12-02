@@ -5,8 +5,8 @@ namespace Tests\Feature\Rbac;
 use App\Models\User;
 use App\Services\Navigation\AdminSidebar;
 use Database\Seeders\AdminSeeder;
-use Database\Seeders\IdentityVerificationTestSeeder;
-use Database\Seeders\PayrollTestAccountsSeeder;
+use Tests\Fixtures\IdentityVerificationTestSeeder;
+use Tests\Fixtures\PayrollTestAccountsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -61,7 +61,7 @@ class NavRbacPhase3AdminSidebarTest extends TestCase
         $this->assertSame('platform', $nav['activeGroup']);
 
         $review = $nav['zones'][0]['items'][0];
-        $this->assertSame(['registered-spas', 'id-reviews', 'subscriptions'], array_column($review['links'], 'key'));
+        $this->assertSame(['registered-spas', 'id-reviews', 'subscriptions', 'refunds'], array_column($review['links'], 'key'));   // Refunds: customer cancellation, Nov 2026
         $this->assertSame(2, $review['badgeTotal']);
     }
 

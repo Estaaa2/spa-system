@@ -21,6 +21,7 @@ use App\Http\Controllers\HR\ApplicationController;
 use App\Http\Controllers\HR\AttendanceController;
 use App\Http\Controllers\HR\BranchDeploymentController;
 use App\Http\Controllers\HR\HiringController;
+use App\Http\Controllers\HR\JobOpeningController;
 use App\Http\Controllers\HR\InterviewController;
 use App\Http\Controllers\HR\MyPayslipController;
 use App\Http\Controllers\HR\PayrollController;
@@ -33,6 +34,7 @@ use App\Http\Controllers\Insights\DecisionSupportController;
 use App\Http\Controllers\Insights\ReportsController;
 use App\Http\Controllers\InventoryImportExportController;
 use App\Http\Controllers\LandingController;
+use App\Http\Controllers\LegalPageController;
 use App\Http\Controllers\LeaveRequestController;
 use App\Http\Controllers\OnlineBookingCheckoutController;
 use App\Http\Controllers\Owner\PlanLimitController;
@@ -60,6 +62,7 @@ use App\Http\Controllers\LockedSpaController;
 use App\Http\Controllers\Owner\TrialController;
 use App\Http\Controllers\SetupController;
 use App\Http\Controllers\StaffController;
+use App\Http\Controllers\StaffScheduleController;
 use App\Http\Controllers\TherapistPerformanceController;
 use App\Http\Controllers\TreatmentController;
 use App\Http\Controllers\TreatmentRecipeController;
@@ -122,6 +125,31 @@ Route::get('/', [LandingController::class, 'index'])
 
 /*
 |--------------------------------------------------------------------------
+| Legal pages (public)
+|--------------------------------------------------------------------------
+| Open to everyone, including logged-in business users: no auth and no
+| LandingPageRedirect (landing footer Phase 2).
+*/
+
+Route::get('/terms-and-conditions', [LegalPageController::class, 'terms'])->name('legal.terms');
+Route::get('/privacy-policy', [LegalPageController::class, 'privacy'])->name('legal.privacy');
+Route::get('/refund-policy', [LegalPageController::class, 'refund'])->name('legal.refund');
+
+// About, FAQ and Contact (landing footer Phase 3): static pages on the public
+// layout, open to everyone.
+Route::view('/about', 'pages.about')->name('about');
+Route::view('/faq', 'pages.faq')->name('faq');
+Route::view('/contact', 'pages.contact')->name('contact');
+
+// Android app (mobile app Phase 2): the public "Get the app" page and the APK
+// download, served from storage/app/mobile/ (not public/, not git).
+Route::get('/get-the-app', [\App\Http\Controllers\MobileAppController::class, 'show'])->name('mobile-app');
+Route::get('/app/download', [\App\Http\Controllers\MobileAppController::class, 'download'])
+    ->middleware('throttle:30,1')
+    ->name('mobile-app.download');
+
+/*
+|--------------------------------------------------------------------------
 | Landing Page Online Booking / PayMongo
 |--------------------------------------------------------------------------
 */
@@ -155,6 +183,10 @@ Route::post('/webhooks/paymongo', [PaymongoWebhookController::class, 'handle'])
 Route::post('/apply/{branch}', [PublicApplicationController::class, 'store'])
     ->name('public.apply');
 
+// Open job openings for a branch (staff scheduling & hiring Phase 5).
+Route::get('/apply/{branch}/openings', [PublicApplicationController::class, 'openings'])
+    ->name('public.apply.openings');
+
 /*
 |--------------------------------------------------------------------------
 | Customer Routes
@@ -178,6 +210,33 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/reschedule-requests/{booking}/status', [RescheduleRequestController::class, 'status'])
         ->name('reschedule.status');
+
+    // Customer chat with a spa branch (Nov 2026), polled by resources/js/chat-widget.js.
+    Route::middleware('role:customer')->prefix('chat')->name('chat.')->group(function () {
+        Route::get('/conversations', [\App\Http\Controllers\Chat\CustomerChatController::class, 'conversations'])
+            ->name('conversations');
+        // One thread per branch (Nov 15). withTrashed: an old thread with a removed branch still opens.
+        Route::get('/branches/{branch}/messages', [\App\Http\Controllers\Chat\CustomerChatController::class, 'thread'])
+            ->whereNumber('branch')->withTrashed()->name('thread');
+        Route::post('/branches/{branch}/messages', [\App\Http\Controllers\Chat\CustomerChatController::class, 'send'])
+            ->whereNumber('branch')->withTrashed()->middleware('throttle:30,1')->name('send');
+    });
+
+    // Spa side of the chat: the shared inbox on staff pages (customer chat, Nov 2026).
+    // Who may use it is checked in SpaChatController ("reply to customer messages").
+    Route::prefix('spa-chat')->name('spa-chat.')->group(function () {
+        Route::get('/unread', [\App\Http\Controllers\Chat\SpaChatController::class, 'unread'])->name('unread');
+        Route::get('/conversations', [\App\Http\Controllers\Chat\SpaChatController::class, 'conversations'])->name('conversations');
+        Route::get('/conversations/{conversation}', [\App\Http\Controllers\Chat\SpaChatController::class, 'thread'])
+            ->whereNumber('conversation')->name('thread');
+        Route::post('/conversations/{conversation}', [\App\Http\Controllers\Chat\SpaChatController::class, 'send'])
+            ->whereNumber('conversation')->middleware('throttle:60,1')->name('send');
+    });
+
+    // Customer cancels their own online booking (customer cancellation, Nov 2026).
+    Route::post('/appointments/{booking}/cancel', [\App\Http\Controllers\CustomerCancellationController::class, 'store'])
+        ->middleware(['role:customer', 'throttle:10,1'])
+        ->name('customer.appointments.cancel');
     Route::post('/ratings', [App\Http\Controllers\RatingController::class, 'store'])->name('ratings.store');
 });
 
@@ -295,6 +354,10 @@ Route::middleware([
 
     Route::middleware('branch.permission:edit appointments')->group(function () {
         Route::put('/appointments/{booking}/status', [BookingController::class, 'updateStatus'])->name('appointments.updateStatus');
+        // Staff checkout: the only way a booking completes (booking lifecycle fix, D1).
+        Route::put('/appointments/{booking}/checkout', [BookingController::class, 'checkout'])->name('appointments.checkout');
+        // Who did an overdue session that had no therapist (booking lifecycle fix, Phase 2, Q5-A).
+        Route::put('/appointments/{booking}/therapist', [BookingController::class, 'assignTherapist'])->name('appointments.assignTherapist');
         Route::put('/appointments/{booking}', [BookingController::class, 'update'])->name('appointments.update');
     });
 
@@ -465,6 +528,14 @@ Route::middleware([
     Route::middleware('branch.permission:view staff')->group(function () {
         Route::get('/staff', [StaffController::class, 'index'])->name('staff.index');
         Route::get('/staff/{staff}', [StaffController::class, 'show'])->name('staff.show');
+        // Work schedule modal (staff scheduling Phase 2). JSON.
+        Route::get('/staff/{staff}/schedule', [StaffScheduleController::class, 'show'])->name('staff.schedule.show');
+    });
+
+    Route::middleware('branch.permission:edit staff schedules')->group(function () {
+        Route::put('/staff/{staff}/schedule', [StaffScheduleController::class, 'update'])->name('staff.schedule.update');
+        Route::post('/staff/{staff}/schedule/overrides', [StaffScheduleController::class, 'storeOverride'])->name('staff.schedule.overrides.store');
+        Route::delete('/staff/{staff}/schedule/overrides/{override}', [StaffScheduleController::class, 'destroyOverride'])->name('staff.schedule.overrides.destroy');
     });
 
     Route::middleware('branch.permission:create staff')->group(function () {
@@ -758,6 +829,14 @@ Route::middleware([
     ])->group(function () {
         Route::get('/decision-support', [DecisionSupportController::class, 'index'])
             ->name('decision-support.index');
+        // DSS revamp: refresh, accept / dismiss (each checks spa + branch, owner for spa-level).
+        Route::post('/decision-support/refresh', [DecisionSupportController::class, 'refresh'])
+            ->middleware('throttle:6,1')
+            ->name('decision-support.refresh');
+        Route::post('/decision-support/{recommendation}/accept', [DecisionSupportController::class, 'accept'])
+            ->name('decision-support.accept');
+        Route::post('/decision-support/{recommendation}/dismiss', [DecisionSupportController::class, 'dismiss'])
+            ->name('decision-support.dismiss');
     });
 
     Route::middleware([
@@ -790,20 +869,40 @@ Route::middleware([
             ->name('hiring.store');
     });
 
+    // Job Openings (staff scheduling & hiring Phase 5). Replaces the unused
+    // hiring.update / hiring.destroy routes, which had no spa check.
+    Route::middleware([
+        'branch.permission:view hiring',
+        'plan:manpower',
+    ])->group(function () {
+        Route::get('/job-openings', [JobOpeningController::class, 'index'])
+            ->name('job-openings.index');
+    });
+
+    Route::middleware([
+        'branch.permission:create hiring',
+        'plan:manpower',
+    ])->group(function () {
+        Route::post('/job-openings', [JobOpeningController::class, 'store'])
+            ->name('job-openings.store');
+    });
+
     Route::middleware([
         'branch.permission:edit hiring',
         'plan:manpower',
     ])->group(function () {
-        Route::put('/hiring/{posting}', [HiringController::class, 'update'])
-            ->name('hiring.update');
+        Route::put('/job-openings/{posting}', [JobOpeningController::class, 'update'])
+            ->name('job-openings.update');
+        Route::patch('/job-openings/{posting}/status', [JobOpeningController::class, 'updateStatus'])
+            ->name('job-openings.status');
     });
 
     Route::middleware([
         'branch.permission:delete hiring',
         'plan:manpower',
     ])->group(function () {
-        Route::delete('/hiring/{posting}', [HiringController::class, 'destroy'])
-            ->name('hiring.destroy');
+        Route::delete('/job-openings/{posting}', [JobOpeningController::class, 'destroy'])
+            ->name('job-openings.destroy');
     });
 
     Route::get(
@@ -908,17 +1007,22 @@ Route::middleware([
         )->name('branch-deployments.cancel');
     });
 
-    // Attendance & Leave
-    Route::middleware('branch.permission:view attendance,view leave requests,create leave requests,edit leave requests')->group(function () {
+    // Attendance & Leave: every active staff member (own clock-in, history and
+    // leave — employee self-service), plus anyone holding an attendance or
+    // leave permission (roster, approvals). Phase 6.3, gate in AppServiceProvider.
+    Route::middleware('can:open-attendance-page')->group(function () {
         Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');
     });
 
     // Self-service clock in/out identity-based, not permission-gated.
     Route::post('/attendance/clock-in', [AttendanceController::class, 'clockIn'])->name('attendance.clock-in');
     Route::post('/attendance/clock-out', [AttendanceController::class, 'clockOut'])->name('attendance.clock-out');
+    // What clocking in / out now would record (attendance-aware booking Phase 2, D9).
+    Route::get('/attendance/clock-preview', [AttendanceController::class, 'clockPreview'])->name('attendance.clock-preview');
 
     Route::middleware('branch.permission:edit attendance')->group(function () {
         Route::post('/attendance/{staff}/record', [AttendanceController::class, 'recordFor'])->name('attendance.record');
+        Route::get('/attendance/{staff}/record-preview', [AttendanceController::class, 'recordPreview'])->name('attendance.record-preview');
     });
 
     // Leave Requests
@@ -1156,8 +1260,13 @@ Route::middleware(['auth', 'role:admin'])
                 ->name('identity-verifications.files.show');
         });
 
-        Route::middleware('permission:edit registered users')->group(function () {
-            Route::put('/users/{user}/role', [UserManagementController::class, 'updateRole'])->name('users.updateRole');
+        // Customer refunds after a cancellation (customer cancellation, Nov 2026).
+        Route::middleware('permission:manage refunds')->group(function () {
+            Route::get('/refunds', [\App\Http\Controllers\Admin\RefundController::class, 'index'])
+                ->name('refunds.index');
+            Route::post('/refunds/{refund}/sent', [\App\Http\Controllers\Admin\RefundController::class, 'markSent'])
+                ->whereNumber('refund')
+                ->name('refunds.sent');
         });
 
         Route::middleware('permission:delete registered users')->group(function () {
@@ -1317,6 +1426,29 @@ Route::get('/verification-documents/{document}', [VerificationDocumentController
 
 /*
 |--------------------------------------------------------------------------
+| Help & Guides (help guides Phase 1)
+|--------------------------------------------------------------------------
+| Business users only (D8). No EnsureBranchOperational: Help stays open on a
+| locked branch; it then lists only the guides the sidebar still shows.
+*/
+
+Route::middleware([
+    'auth',
+    'verified',
+    'force.password.change',
+    'owner.onboarding',
+    'spa.access',
+    'role:owner|manager|therapist|receptionist|hr|finance|hr_head|finance_head',
+])->group(function () {
+    Route::get('/help', [\App\Http\Controllers\HelpController::class, 'index'])
+        ->name('help.index');
+
+    Route::post('/help/banner/dismiss', [\App\Http\Controllers\HelpController::class, 'dismissBanner'])
+        ->name('help.banner.dismiss');
+});
+
+/*
+|--------------------------------------------------------------------------
 | User Profile
 |--------------------------------------------------------------------------
 */
@@ -1347,7 +1479,9 @@ Route::middleware(['auth'])->group(function () {
 
 Route::get('/web-api/spas/nearby', [LandingController::class, 'nearbySpasList']);
 Route::get('/web-api/spas/search', [LandingController::class, 'searchSpas']);
+// The chat's "View branch" button (Nov 15): one branch's spa-window data, or public: false.
+Route::get('/web-api/branches/{branch}/card', [LandingController::class, 'branchCard'])
+    ->whereNumber('branch')->withTrashed()->middleware('throttle:60,1')->name('landing.branch-card');
 Route::get('/web-api/spas/{spaId}/{branchId}/reviews', [LandingController::class, 'spaReviews']);
 
 require __DIR__.'/auth.php';
-

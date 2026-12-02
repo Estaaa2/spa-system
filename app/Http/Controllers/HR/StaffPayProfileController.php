@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\HR;
 
+use App\Support\TableFilters;
+
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\HR\Concerns\AuthorizesPayroll;
 use App\Http\Controllers\HR\Concerns\HandlesPayrollSetupForms;
@@ -14,6 +16,7 @@ use App\Services\Payroll\PayrollPermissions as P;
 use App\Services\Payroll\PayrollSetupService;
 use App\Services\Payroll\StatutoryCalculator;
 use App\Services\Payroll\Support\Decimal;
+use App\Services\Payroll\Support\InputLimits;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -97,18 +100,34 @@ class StaffPayProfileController extends Controller
             'excluded'    => $rows->where('in_payroll', false)->count(),
         ];
 
+        // Table filters workstream: search, role and branch join the setup filter.
+        $roleOptions = $rows->pluck('role')->filter()->unique()->sort()
+            ->mapWithKeys(fn ($r) => [$r => P::roleLabel($r)])->all();
+        $branchOptions = $rows->pluck('staff.branch')->filter()->unique('id')->sortBy('name')
+            ->mapWithKeys(fn ($b) => [$b->id => $b->name.($b->trashed() ? ' (deleted)' : '')])->all();
+        $search = TableFilters::search($request);
+        $role = TableFilters::choice($request, 'role', array_keys($roleOptions));
+        $branchFilter = TableFilters::choice($request, 'branch', array_keys($branchOptions));
+
         $filtered = $rows->filter(fn ($r) => match ($filter) {
             'no_profile'  => $r['profile'] === null,
             'missing_ids' => $r['missing_ids'] !== [],
             'missing'     => $r['profile'] === null || $r['missing_ids'] !== [],
             default       => true,
-        });
+        })->filter(fn ($r) =>
+            TableFilters::matches($search, $r['name'], $r['staff']->user?->email)
+            && ($role === null || $r['role'] === $role)
+            && ($branchFilter === null || (string) $r['staff']->branch_id === $branchFilter)
+        );
+
+        $filters = ['q' => $search, 'filter' => $filter === 'all' ? null : $filter, 'role' => $role, 'branch' => $branchFilter];
+        $activeFilters = TableFilters::activeCount($filters);
 
         // Grouped by home branch; main branch first, then by name; no-branch last.
         $groups = $filtered->groupBy(fn ($r) => $r['staff']->branch_id ?? 0)
             ->sortBy(fn ($g, $key) => $key === 0 ? 'zzz' : ($g->first()['staff']->branch->is_main ? '0' : '1').$g->first()['staff']->branch->name);
 
-        return view('hr.payroll.staff.index', compact('groups', 'counts', 'filter'));
+        return view('hr.payroll.staff.index', compact('groups', 'counts', 'filter', 'filters', 'activeFilters', 'roleOptions', 'branchOptions'));
     }
 
     // =====================================================================
@@ -170,6 +189,8 @@ class StaffPayProfileController extends Controller
             'minMonthly'     => $minMonthly,
             'lastFinalized'  => $this->setup->lastFinalizedPeriodEnd($staff),
             'today'          => now()->toDateString(),
+            // Staff scheduling Phase 4 (D3 B): with a work schedule, rest days come from it.
+            'scheduleRestDays' => app(\App\Services\Staff\WorkScheduleResolver::class)->patternRestDays($staff, now()->toDateString()),
         ]);
     }
 
@@ -179,6 +200,7 @@ class StaffPayProfileController extends Controller
     {
         $this->authorizePayroll(P::MANAGE_SETUP);
         $this->assertOwned($staff, $this->currentSpa());
+        $this->useScheduleRestDays($request, $staff);
 
         return $this->handleForm($request, 'profileCreate', $this->profileRules($request), function (array $data) use ($staff) {
             $res = $this->setup->createProfile($staff, $data, Auth::user());
@@ -188,7 +210,7 @@ class StaffPayProfileController extends Controller
             }
 
             return $this->toStaff($staff, 'profiles')->with('success', $msg)->with('warning', $this->profileWarnings($staff, $res['profile']));
-        }, [], $this->restDayCheck($request));
+        }, $this->profileMessages(), $this->restDayCheck($request));
     }
 
     public function updateProfile(Request $request, Staff $staff, StaffPayProfile $profile)
@@ -196,13 +218,14 @@ class StaffPayProfileController extends Controller
         $this->authorizePayroll(P::MANAGE_SETUP);
         $this->assertOwned($staff, $this->currentSpa());
         abort_unless((int) $profile->staff_id === (int) $staff->id, 404);
+        $this->useScheduleRestDays($request, $staff);
 
         return $this->handleForm($request, 'profileEdit', $this->profileRules($request, true), function (array $data) use ($staff, $profile) {
             $this->setup->updateProfile($profile, $data);
 
             return $this->toStaff($staff, 'profiles')->with('success', 'Pay profile updated.')
                 ->with('warning', $this->profileWarnings($staff, $profile->refresh()));
-        }, [], $this->restDayCheck($request));
+        }, $this->profileMessages(), $this->restDayCheck($request));
     }
 
     public function destroyProfile(Request $request, Staff $staff, StaffPayProfile $profile)
@@ -222,8 +245,9 @@ class StaffPayProfileController extends Controller
 
     /**
      * Blank field = keep the stored number (the form never receives the old value);
-     * `clear[]` removes a number. Characters only are validated — see statutoryIdWarnings()
-     * for the non-blocking format hints.
+     * `clear[]` removes a number. The digit count must match the agency format
+     * (InputLimits::ID_DIGITS) — enforced since Nov 2026, it used to be a hint only.
+     * A number shared with another staff member is still a non-blocking warning.
      */
     public function updateStatutoryIds(Request $request, Staff $staff)
     {
@@ -231,11 +255,20 @@ class StaffPayProfileController extends Controller
         $spa = $this->currentSpa();
         $this->assertOwned($staff, $spa);
 
-        $rule = ['nullable', 'string', 'max:20', 'regex:/^[0-9][0-9 \-]*$/'];
-        $rules = array_fill_keys(array_keys(self::ID_FIELDS), $rule) + [
+        $rules = [
             'clear'   => ['sometimes', 'array'],
             'clear.*' => [Rule::in(array_keys(self::ID_FIELDS))],
         ];
+        foreach (InputLimits::ID_DIGITS as $attr => $lengths) {
+            $rules[$attr] = ['nullable', 'string', 'max:20', 'regex:/^[0-9][0-9 \-]*$/',
+                function ($a, $value, $fail) use ($attr, $lengths) {
+                    $n = strlen(preg_replace('/\D/', '', (string) $value) ?? '');
+                    if ($n > 0 && ! in_array($n, $lengths, true)) {
+                        $fail(sprintf('%s must have %s digits (you entered %d).',
+                            self::ID_FIELDS[$attr], implode(', ', array_slice($lengths, 0, -1)).(count($lengths) > 1 ? ' or ' : '').end($lengths), $n));
+                    }
+                }];
+        }
 
         return $this->handleForm($request, 'ids', $rules, function (array $data) use ($staff, $spa) {
             $clear = $data['clear'] ?? [];
@@ -304,10 +337,10 @@ class StaffPayProfileController extends Controller
             'kind'              => ['required', Rule::in([StaffRecurringItem::KIND_EARNING, StaffRecurringItem::KIND_DEDUCTION])],
             'component_code'    => ['required', Rule::in(PayrollSetupService::RECURRING_CODES[$kind] ?? [])],
             'label'             => ['required', 'string', 'max:100'],
-            'amount'            => ['required', 'regex:/^\d{1,10}(\.\d{1,2})?$/', 'not_regex:/^0+(\.0+)?$/'],
+            'amount'            => ['required', 'regex:/^\d{1,10}(\.\d{1,2})?$/', 'not_regex:/^0+(\.0+)?$/', 'numeric', 'max:'.InputLimits::RECURRING_MAX],
             'frequency'         => ['required', Rule::in([StaffRecurringItem::FREQ_PER_CUTOFF, StaffRecurringItem::FREQ_PER_DAY_WORKED, StaffRecurringItem::FREQ_SECOND_CUTOFF_ONLY])],
-            'start_date'        => ['required', 'date_format:Y-m-d'],
-            'end_date'          => ['nullable', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+            'start_date'        => ['required', 'date_format:Y-m-d', ...InputLimits::dateBounds()],
+            'end_date'          => ['nullable', 'date_format:Y-m-d', 'after_or_equal:start_date', ...InputLimits::dateBounds()],
             // Labor Code Art. 113 — written authorization for deductions (locked model table 2).
             'authorization_ref' => [Rule::requiredIf($kind === StaffRecurringItem::KIND_DEDUCTION), 'nullable', 'string', 'max:255'],
         ], function (array $data) use ($staff) {
@@ -317,9 +350,10 @@ class StaffPayProfileController extends Controller
         }, [
             'amount.regex'                  => 'Enter an amount in pesos, e.g. 500 or 500.00.',
             'amount.not_regex'              => 'The amount must be more than zero.',
+            'amount.max'                    => 'The amount cannot exceed '.InputLimits::peso(InputLimits::RECURRING_MAX).'.',
             'authorization_ref.required'    => 'Deductions need the employee’s written authorization reference (Labor Code Art. 113).',
             'component_code.in'             => 'Choose a component that matches the item type.',
-        ]);
+        ] + InputLimits::dateMessages(['start_date', 'end_date']));
     }
 
     public function stopRecurring(Request $request, Staff $staff, StaffRecurringItem $item)
@@ -329,12 +363,12 @@ class StaffPayProfileController extends Controller
         abort_unless((int) $item->staff_id === (int) $staff->id, 404);
 
         return $this->handleForm($request, 'recurringStop', [
-            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$item->start_date->toDateString()],
+            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$item->start_date->toDateString(), ...InputLimits::dateBounds()],
         ], function (array $data) use ($staff, $item) {
             $this->setup->stopRecurring($item, $data['end_date']);
 
             return $this->toStaff($staff, 'recurring')->with('success', "“{$item->label}” stops after {$data['end_date']}.");
-        }, ['end_date.after_or_equal' => 'The stop date cannot be before the item\'s start date.']);
+        }, ['end_date.after_or_equal' => 'The stop date cannot be before the item\'s start date.'] + InputLimits::dateMessages(['end_date']));
     }
 
     public function destroyRecurring(Request $request, Staff $staff, StaffRecurringItem $item)
@@ -370,15 +404,47 @@ class StaffPayProfileController extends Controller
     private function profileRules(Request $request, bool $isEdit = false): array
     {
         return [
-            'effective_from'     => ['required', 'date_format:Y-m-d'],
-            'effective_to'       => ['nullable', 'date_format:Y-m-d', 'after_or_equal:effective_from'],
+            'effective_from'     => ['required', 'date_format:Y-m-d', ...InputLimits::dateBounds()],
+            'effective_to'       => ['nullable', 'date_format:Y-m-d', 'after_or_equal:effective_from', ...InputLimits::dateBounds()],
             'pay_basis'          => ['required', Rule::in([StaffPayProfile::BASIS_DAILY, StaffPayProfile::BASIS_MONTHLY])],
             // DECIMAL(12,2); 0 allowed (commission + minimum-wage top-up — locked model table 1).
-            'base_rate'          => ['required', 'regex:/^\d{1,10}(\.\d{1,2})?$/'],
+            // Capped per basis (InputLimits) so computed lines fit the payslip columns.
+            'base_rate'          => ['required', 'regex:/^\d{1,10}(\.\d{1,2})?$/', function ($a, $value, $fail) use ($request) {
+                $monthly = $request->input('pay_basis') === StaffPayProfile::BASIS_MONTHLY;
+                $max = $monthly ? InputLimits::BASE_RATE_MONTHLY_MAX : InputLimits::BASE_RATE_DAILY_MAX;
+                if (is_string($value) && is_numeric($value) && (float) $value > $max) {
+                    $fail(($monthly ? 'A monthly' : 'A daily').' rate cannot exceed '.InputLimits::peso($max).'.');
+                }
+            }],
             'commission_enabled' => ['sometimes', 'boolean'],
-            'rest_days'          => ['required', 'array'],
+            // From the work schedule (Phase 4) an empty list is checked by restDayCheck(),
+            // whose message points at the schedule.
+            'rest_days'          => [$request->boolean('_rest_from_schedule') ? 'present' : 'required', 'array'],
             'rest_days.*'        => ['string', 'distinct', Rule::in(StaffPayProfile::DAY_NAMES)],
         ];
+    }
+
+    /** @return array<string, string> */
+    private function profileMessages(): array
+    {
+        return ['base_rate.regex' => 'Enter the rate in pesos, e.g. 600 or 600.00.']
+            + InputLimits::dateMessages(['effective_from', 'effective_to']);
+    }
+
+    /**
+     * Staff scheduling Phase 4 (D3 B): when a work schedule is in effect on the
+     * profile's start date, its rest days are used whatever the form sent (the
+     * field is read-only there), so the profile stays the schedule's mirror and
+     * the daily-paid check below runs on the real count.
+     */
+    private function useScheduleRestDays(Request $request, Staff $staff): void
+    {
+        $from = $request->input('effective_from');
+        $date = is_string($from) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) ? $from : now()->toDateString();
+        $rest = app(\App\Services\Staff\WorkScheduleResolver::class)->patternRestDays($staff, $date);
+        if ($rest !== null) {
+            $request->merge(['rest_days' => $rest, '_rest_from_schedule' => true]);
+        }
     }
 
     /**
@@ -391,7 +457,9 @@ class StaffPayProfileController extends Controller
         return function ($v) use ($request) {
             $n = count(array_unique((array) $request->input('rest_days', [])));
             if ($request->input('pay_basis') === StaffPayProfile::BASIS_DAILY && ! in_array($n, [1, 2], true)) {
-                $v->errors()->add('rest_days', 'Daily-paid staff need 1 or 2 rest days a week.');
+                $v->errors()->add('rest_days', $request->boolean('_rest_from_schedule')
+                    ? "Daily-paid staff need 1 or 2 rest days a week, but their work schedule has {$n}. Change it on the Staff page first."
+                    : 'Daily-paid staff need 1 or 2 rest days a week.');
             }
             if ($request->input('pay_basis') === StaffPayProfile::BASIS_MONTHLY && ($n < 1 || $n > 6)) {
                 $v->errors()->add('rest_days', 'Choose at least one weekly rest day (Labor Code Art. 91).');
@@ -448,7 +516,7 @@ class StaffPayProfileController extends Controller
      */
     private function statutoryIdWarnings(Staff $staff, Spa $spa): array
     {
-        $expected = ['tin' => [9, 12, 14], 'sss_no' => [10], 'philhealth_no' => [12], 'pagibig_no' => [12]];
+        $expected = InputLimits::ID_DIGITS;
         $mine = [];
         $w = [];
 

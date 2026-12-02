@@ -130,8 +130,9 @@
     // ── Sidebar structure (sidebar & RBAC rework Phase 2) ───────────────────
     // Built once in App\Services\Navigation\Sidebar: zones, groups, pinned links,
     // one-link groups flattened, empty groups dropped. This file only renders it.
+    // cached(): the page header's Help button may already have built it this request.
     $nav = $user
-        ? \App\Services\Navigation\Sidebar::build($user, $currentBranch, $branchLocked)
+        ? \App\Services\Navigation\Sidebar::cached($user, $currentBranch, $branchLocked)
         : ['top' => [], 'zones' => [], 'activeGroup' => null, 'landingUrl' => null];
 
     // Which group owns the current page. Consumed by the collapsed-group dot and,
@@ -150,6 +151,20 @@
     $brandHref = $nav['landingUrl'] ?? route('profile.edit');
 
     $mobileContextLabel = $currentBranch?->name ?? $spa?->name ?? 'Levictas';
+
+    // Help & Guides (help guides Phase 1): business users only, never admin or customers (D8).
+    $showHelpLink = \App\Support\Guides\GuideCatalog::isBusinessUser($user);
+
+    // Mobile app link (mobile app Phase 2, Q1 B / Q3 A). The app's login only
+    // accepts therapists and staff marked "Performs treatments" (plus customers),
+    // so they get "Get the mobile app". Owners can't use it, so theirs points
+    // them to their therapists. Everyone else: no link.
+    $appLinkLabel = null;
+    if ($user && $user->isTreatmentProvider()) {
+        $appLinkLabel = 'Get the mobile app';
+    } elseif ($user && $user->hasRole('owner')) {
+        $appLinkLabel = 'Get the app for your therapists';
+    }
 @endphp
 
 <style>
@@ -323,9 +338,10 @@
                     <a href="{{ $brandHref }}" class="flex items-center flex-1 min-w-0 space-x-3">
                         <img src="{{ asset('images/1.png') }}" class="flex-shrink-0 object-cover w-10 h-10 rounded-md" alt="Levictas">
                         <div class="min-w-0">
-                            {{-- Spa names are user-entered and can be long: cap at two lines instead of pushing the layout. --}}
+                            {{-- Spa names are user-entered and can be long: cap at two lines instead of pushing the layout.
+                                 No `block` here: it comes later in the built CSS and would cancel line-clamp's display. --}}
                             <span title="{{ $spa?->name ?? 'Spa Management' }}"
-                                class="block text-xl font-semibold leading-tight break-words line-clamp-2 text-[#8B7355] dark:text-white font-['Playfair_Display']">
+                                class="text-xl font-semibold leading-tight break-words line-clamp-2 text-[#8B7355] dark:text-white font-['Playfair_Display']">
                                 {{ $spa?->name ?? 'Spa Management' }}
                             </span>
                             <p class="text-xs tracking-widest text-gray-500 dark:text-gray-400">SPA | WELLNESS</p>
@@ -536,6 +552,24 @@
 
             <!-- ACCOUNT & LOGOUT -->
             <div class="flex-shrink-0 p-3 border-t dark:border-gray-700">
+                {{-- Help & Guides (help guides Phase 1, Q1 → C): in the fixed footer, so it stays
+                     visible however long the menu is, and doesn't push the pinned links down. --}}
+                @if ($showHelpLink)
+                    @php $helpActive = request()->routeIs('help.*'); @endphp
+                    <a href="{{ route('help.index') }}"
+                       @if ($helpActive) aria-current="page" @endif
+                       class="flex items-center w-full min-h-[44px] gap-2 px-3 py-2 mb-2 font-medium transition-colors rounded-lg {{ $helpActive ? 'bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-white' : 'text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700' }}">
+                        <i class="fa-solid fa-circle-question w-4 shrink-0 text-[#8B7355] dark:text-[#C4A97D]" aria-hidden="true"></i>
+                        <span class="min-w-0">Help &amp; Guides</span>
+                    </a>
+                @endif
+                @if ($appLinkLabel)
+                    <a href="{{ route('mobile-app') }}" data-testid="sidebar-app-link"
+                       class="flex items-center w-full min-h-[44px] gap-2 px-3 py-2 mb-2 font-medium transition-colors rounded-lg text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700">
+                        <i class="fa-solid fa-mobile-screen w-4 shrink-0 text-[#8B7355] dark:text-[#C4A97D]" aria-hidden="true"></i>
+                        <span class="min-w-0">{{ $appLinkLabel }}</span>
+                    </a>
+                @endif
                 @auth
                     <div class="flex items-center justify-between gap-1">
                         {{-- Account. The identity block itself is the link to the profile page. --}}
@@ -634,6 +668,8 @@
     <!-- MAIN CONTENT -->
     <main id="main-content" tabindex="-1" class="relative flex-1 h-screen overflow-y-auto md:ml-64">
         <div class="pt-14 md:pt-0">
+            {{-- First-login banner (help guides Phase 1, D4): business users, until dismissed or Help is opened. --}}
+            @include('layouts.partials.guides-banner')
             @yield('content')
         </div>
     </main>

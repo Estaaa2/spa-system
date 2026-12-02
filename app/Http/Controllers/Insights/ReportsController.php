@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Insights;
 
+use App\Services\Finance\BookingRevenue;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Treatment;
@@ -13,12 +14,31 @@ class ReportsController extends Controller
 {
     public function index(Request $request)
     {
+        return view('insights.reports.index', $this->reportData($request));
+    }
+
+    /**
+     * Everything the Reports page shows, for the selected branch and period.
+     * Shared with the owner app (Api\Owner\OwnerAppController::reports), so
+     * both show the same numbers.
+     */
+    public function reportData(Request $request): array
+    {
         $user     = $request->user();
         $spaId    = $user->spa_id;
-        $branchId = session('current_branch_id');
+        // Same scope as Revenue, Billing and Vendor Bills: the selected branch,
+        // checked against the user's spa, else the main/home branch. The raw
+        // session value only matched because branch.permission middleware fills
+        // it first (booking lifecycle follow-up, Q1-A).
+        $branchId = $user->currentBranchId();
 
-        $from = $request->input('from', now()->startOfMonth()->format('Y-m-d'));
-        $to   = $request->input('to',   now()->format('Y-m-d'));
+        // A malformed ?from / ?to used to throw a 500 (reports revamp §6, F10). Anything
+        // that is not a real Y-m-d date falls back to the default; a reversed range is swapped.
+        $from = self::validDate($request->input('from')) ?? now()->startOfMonth()->format('Y-m-d');
+        $to   = self::validDate($request->input('to'))   ?? now()->format('Y-m-d');
+        if ($from > $to) {
+            [$from, $to] = [$to, $from];
+        }
 
         $base = fn() => Booking::query()
             ->where('spa_id', $spaId)
@@ -40,21 +60,17 @@ class ReportsController extends Controller
 
         // ── 2. Revenue ─────────────────────────────────────────────────────
         // Sums, completed-only — changed from all-statuses to match Finance\RevenueController's revenue figures, which are explicitly ->where('status', 'completed').
-        $revenueData = $revenueBase()
-            ->selectRaw('
-                SUM(total_amount) as gross,
-                SUM(amount_paid)  as collected,
-                SUM(balance_amount) as outstanding
-            ')
-            ->first();
-
-        $grossRevenue   = (float) ($revenueData->gross ?? 0);
-        $collected      = (float) ($revenueData->collected ?? 0);
-        $outstanding    = (float) ($revenueData->outstanding ?? 0);
+        // Booking lifecycle fix, Phase 4 (shared rules in BookingRevenue):
+        //   service revenue = money collected on checked-out bookings (D9/Q1-A)
+        //   kept deposits   = paid on no-show / cancelled, shown apart (Q2-A/Q3-A)
+        //   owed on open    = balance on ended bookings nobody closed (Q4-A)
+        $grossRevenue = (float) $revenueBase()->sum('amount_paid');
+        $keptDeposits = BookingRevenue::keptDeposits((int) $spaId, $branchId ? (int) $branchId : null, $from, $to);
+        $owedOnOpen   = BookingRevenue::owedOnOpen((int) $spaId, $branchId ? (int) $branchId : null);
 
         $allBookings = $base()->get(['treatment', 'total_amount']);
 
-        $revenueBookings = $revenueBase()->get(['treatment', 'total_amount']);
+        $revenueBookings = $revenueBase()->get(['treatment', 'amount_paid']);
         [$treatRevenue, $pkgRevenue] = $this->splitRevenue($revenueBookings);
 
         // ── 3. Service Breakdown ─────────────────────────────────────────────
@@ -99,7 +115,7 @@ class ReportsController extends Controller
         // Counts and revenue, completed-only — changed from all-statuses to match Finance\RevenueController's revenue figures, 
         // which are explicitly ->where('status', 'completed').
         $therapistStats = $revenueBase()
-            ->selectRaw('therapist_id, COUNT(*) as bookings, SUM(total_amount) as revenue')
+            ->selectRaw('therapist_id, COUNT(*) as bookings, SUM(amount_paid) as revenue')
             ->whereNotNull('therapist_id')
             ->groupBy('therapist_id')
             ->get();
@@ -137,7 +153,7 @@ class ReportsController extends Controller
             ->get()
             ->map(fn($r) => ['label' => (string) $r->d, 'value' => round((float) $r->total, 2)]);
 
-        return view('insights.reports.index', [
+        return [
             'filters' => ['from' => $from, 'to' => $to],
 
             // Booking summary
@@ -146,8 +162,8 @@ class ReportsController extends Controller
 
             // Revenue
             'grossRevenue'   => $grossRevenue,
-            'collected'      => $collected,
-            'outstanding'    => $outstanding,
+            'keptDeposits'   => $keptDeposits,
+            'owedOnOpen'     => $owedOnOpen,
             'treatRevenue'   => $treatRevenue,
             'pkgRevenue'     => $pkgRevenue,
 
@@ -165,7 +181,7 @@ class ReportsController extends Controller
             // Charts
             'bookingsPerDay'  => $bookingsPerDay,
             'revenuePerDay'   => $revenuePerDay,
-        ]);
+        ];
     }
 
     private function parseCounts($bookings): array
@@ -192,11 +208,21 @@ class ReportsController extends Controller
         foreach ($bookings as $b) {
             if (!$b->treatment) continue;
             if (str_starts_with($b->treatment, 'treatment_')) {
-                $treatRev += (float) $b->total_amount;
+                $treatRev += (float) $b->amount_paid;
             } elseif (str_starts_with($b->treatment, 'package_')) {
-                $pkgRev += (float) $b->total_amount;
+                $pkgRev += (float) $b->amount_paid;
             }
         }
         return [$treatRev, $pkgRev];
+    }
+
+    private static function validDate(mixed $value): ?string
+    {
+        if (! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+            return null;
+        }
+        $d = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+
+        return $d && $d->format('Y-m-d') === $value ? $value : null;
     }
 }

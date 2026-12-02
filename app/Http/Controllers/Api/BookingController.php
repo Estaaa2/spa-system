@@ -93,9 +93,12 @@ class BookingController extends Controller
             'booking_source'   => $booking->booking_source ?? 'mobile',
             'date_raw'         => $booking->appointment_date?->format('Y-m-d'),
             // The therapist's latest "can't make it" request for this booking.
-            'reassignment_status'  => $reassignment?->status,
-            'reassignment_pending' => $reassignment?->status === 'pending',
-            'reassignment_rejection_reason' => $reassignment?->status === 'rejected'
+            // Q1-C (lifecycle Phase 3): `expired` is sent as `rejected` until the
+            // app knows it; `reassignment_expired` is the new, additive field.
+            'reassignment_status'  => $reassignment?->legacyStatus(),
+            'reassignment_expired' => $reassignment?->isExpired() ?? false,
+            'reassignment_pending' => $reassignment?->status === 'pending' && ! $reassignment->isPastDeadline(),
+            'reassignment_rejection_reason' => in_array($reassignment?->status, ['rejected', 'expired'], true)
                 ? $reassignment->rejection_reason
                 : null,
             // Home visits (staff verification Phase 6). The arrival code itself is
@@ -141,7 +144,7 @@ class BookingController extends Controller
         try {
             $user = $request->user();
 
-            $bookings = Booking::with('branch', 'spa', 'customer')
+            $bookings = Booking::with('branch', 'spa', 'customer', 'arrivalConfirmedBy')
                 ->where('therapist_id', $user->id)
                 ->orderByDesc('appointment_date')
                 ->get();
@@ -167,7 +170,7 @@ class BookingController extends Controller
             $start = $request->query('week_start', now()->startOfWeek()->toDateString());
             $end   = $request->query('week_end', now()->endOfWeek()->toDateString());
 
-            $bookings = Booking::with('branch', 'spa', 'customer')
+            $bookings = Booking::with('branch', 'spa', 'customer', 'arrivalConfirmedBy')
                 ->where('therapist_id', $user->id)
                 ->whereNotIn('status', ['cancelled', Booking::NO_SHOW])
                 ->whereBetween('appointment_date', [$start, $end])
@@ -175,9 +178,34 @@ class BookingController extends Controller
                 ->orderBy('start_time')
                 ->get();
 
+            // Staff scheduling Phase 2 (additive, D7): the therapist's shift for each
+            // day of the requested range (capped at 31 days). Empty with no staff record;
+            // a bad week_start/week_end must not break the existing bookings payload.
+            $shifts = [];
+            $staff = \App\Models\Staff::where('user_id', $user->id)->where('employment_status', 'active')->first();
+            if ($staff) {
+                try {
+                    $from = \Illuminate\Support\Carbon::parse($start);
+                    $to = \Illuminate\Support\Carbon::parse($end);
+                    if ($to->lt($from)) {
+                        $to = $from->copy();
+                    }
+                    if ($from->diffInDays($to) > 30) {
+                        $to = $from->copy()->addDays(30);
+                    }
+                    $shifts = array_map(
+                        fn ($d) => $d->toArray(),
+                        app(\App\Services\Staff\WorkScheduleResolver::class)->forRange($staff, $from->toDateString(), $to->toDateString())
+                    );
+                } catch (\Throwable $e) {
+                    $shifts = [];
+                }
+            }
+
             return response()->json([
                 'success'  => true,
                 'bookings' => $bookings->map(fn($b) => $this->formatBooking($b))->values(),
+                'shifts'   => $shifts,
             ]);
         } catch (\Exception $e) {
             \Log::error('therapistSchedule error: ' . $e->getMessage());

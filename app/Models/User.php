@@ -55,6 +55,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'remember_token',
         'email_verification_otp_hash',
         'profile_photo_path',   // private-disk path; use profilePhotoUrl()
+        'guides_dismissed_at',  // web-only Help banner state (help guides Phase 1); keeps API payloads unchanged
     ];
 
     /** Fields that make up the legal name an admin verified against the ID. */
@@ -78,6 +79,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
             'is_owner' => 'boolean',
             'password_reset_required' => 'boolean',
@@ -87,6 +89,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'profile_photo_updated_at' => 'datetime',
             'identity_verified_at' => 'datetime',
             'name_changed_at' => 'datetime',
+            'guides_dismissed_at' => 'datetime',
         ];
     }
 
@@ -184,6 +187,18 @@ class User extends Authenticatable implements MustVerifyEmail
             $user->identityLostByNameChange = false;
 
             app(IdentityVerificationService::class)->supersedeAfterNameChange($user, $lost);
+        });
+
+        // Account deleted (soft delete): close a pending request and delete its
+        // ID and selfie now instead of waiting for an admin (Phase 3, G2). On a
+        // force delete the rows are already gone (cascade); identity:purge
+        // removes the leftover files.
+        static::deleted(function (User $user) {
+            if (method_exists($user, 'isForceDeleting') && $user->isForceDeleting()) {
+                return;
+            }
+
+            app(IdentityVerificationService::class)->closeForDeletedAccount($user);
         });
     }
 
@@ -293,6 +308,32 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->hasBranchPermission('view dashboard my today')
             || (bool) $this->staff?->performs_treatments;
+    }
+
+    /**
+     * Employee self-service (sidebar & RBAC rework Phase 6.3): the active staff
+     * record that clocks in, sees its own attendance and files its own leave.
+     * Same rule as AttendanceController::myStaffRecord() and the nightly
+     * attendance:finalize-day job (which marks every active staff member
+     * without a record absent), so whoever the job can mark absent can also
+     * clock in. Not a role permission: an owner can't switch it off.
+     */
+    public function activeStaffRecord(): ?Staff
+    {
+        if (! $this->spa_id) {
+            return null;
+        }
+
+        return $this->staff
+            && (int) $this->staff->spa_id === (int) $this->spa_id
+            && $this->staff->employment_status === 'active'
+                ? $this->staff
+                : null;
+    }
+
+    public function hasAttendanceSelfService(): bool
+    {
+        return $this->activeStaffRecord() !== null;
     }
 
     /** Query form of isTreatmentProvider(). */

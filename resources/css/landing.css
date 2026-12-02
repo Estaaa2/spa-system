@@ -118,7 +118,7 @@ main.pt-20 {
    footer) capped at the viewport, so long content scrolls inside it instead
    of running off-screen behind a locked body. Heights are raw CSS with an
    @supports guard rather than Tailwind's h-dvh (design language §8). */
-#bookingDetailsModal, #appointmentsModal, #scheduleModal, #profileModal {
+#bookingDetailsModal, #appointmentsModal, #scheduleModal, #profileModal, #spaModal {
     /* The sheet sits on the bottom edge; its last row adds the safe area instead. */
     padding-bottom: 0;
 }
@@ -152,8 +152,45 @@ main.pt-20 {
     to   { transform: none; opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .bd-panel, .ap-panel { animation: none; }
+    .bd-panel, .ap-panel, .spa-panel { animation: none; }
 }
+
+/* ============ Spa window: full-height sheet on phones, dialog from sm ============
+   Spa modal rework (Nov 2026). Same shell as .bd-panel, but on phones it takes a
+   fixed height (not a max) so the price + Reserve bar always sits on the bottom
+   edge, whatever the spa's content length. */
+.spa-panel {
+    height: calc(100vh - 1.5rem);
+    animation: bd-sheet-in .28s cubic-bezier(.2, .8, .2, 1);
+}
+@supports (height: 100dvh) {
+    .spa-panel { height: calc(100dvh - 1.5rem); }
+}
+.spa-footer {
+    padding-bottom: calc(.75rem + var(--safe-bottom));
+}
+@media (min-width: 640px) {
+    .spa-panel {
+        height: auto;
+        max-height: calc(100vh - 4rem);
+        animation-name: bd-dialog-in;
+        animation-duration: .2s;
+    }
+    @supports (height: 100dvh) {
+        .spa-panel { max-height: calc(100dvh - 4rem); }
+    }
+    .spa-footer { padding-bottom: .75rem; }
+}
+
+/* Booking state is one attribute on #spaModal (set by openSpaModal), so the
+   Reserve button and the "can't book online" note and Call button can't disagree.
+   !important: these must beat the Tailwind display utilities on the same
+   elements (inline-flex, flex). */
+#spaModal[data-can-book="false"] .spa-reserve { display: none !important; }
+#spaModal[data-can-book="true"]  .spa-no-book { display: none !important; }
+
+/* Fullscreen map: the top bar clears the notch inside the Median wrapper. */
+.spa-mapfull-top { padding-top: calc(.5rem + var(--safe-top)); }
 
 /* ============ My appointments list (UI rework Phase 2) ============
    Built at runtime in welcome.js, so it is plain CSS with a dark-scheme
@@ -229,6 +266,8 @@ main.pt-20 {
 }
 .apt-pill--confirmed  { background: #dbeafe; color: #1d4ed8; }
 .apt-pill--progress   { background: #d1fae5; color: #047857; }
+/* Start time passed, not started yet (attendance-aware booking Phase 3, D5). */
+.apt-pill--waiting    { background: #fef3c7; color: #b45309; }
 .apt-pill--completed  { background: #f1f5f9; color: #334155; }
 .apt-pill--cancelled  { background: #fee2e2; color: #b91c1c; }
 .apt-pill--missed     { background: #ffedd5; color: #9a3412; }
@@ -295,6 +334,7 @@ main.pt-20 {
     .apt-chip--now  { background: rgba(16, 185, 129, .15); color: #6ee7b7; }
     .apt-pill--confirmed { background: rgba(30, 58, 138, .4); color: #93c5fd; }
     .apt-pill--progress  { background: rgba(6, 78, 59, .4); color: #6ee7b7; }
+    .apt-pill--waiting   { background: rgba(245, 158, 11, .15); color: #fcd34d; }
     .apt-pill--completed, .apt-pill--ended { background: rgba(15, 23, 42, .4); color: #cbd5e1; }
     .apt-pill--cancelled { background: rgba(127, 29, 29, .4); color: #fca5a5; }
     .apt-pill--missed    { background: rgba(124, 45, 18, .4); color: #fdba74; }
@@ -528,3 +568,11 @@ img[data-fell-back] + .bg-gradient-to-t { display: none; }
 /* .pf-edit and .pf-locked set their own display, which would beat Tailwind's
    .hidden (landing.css loads after it): keep hidden meaning hidden. */
 .pf-edit.hidden, .pf-locked.hidden { display: none; }
+
+/* Anchor links (/#browseSections, the legal pages' contents) land below the
+   fixed 80px navbar instead of under it; scrollIntoView() honours it too.
+   landing.css only loads on the landing page and layouts/public
+   (landing footer Phase 1). */
+html {
+    scroll-padding-top: 6rem;
+}

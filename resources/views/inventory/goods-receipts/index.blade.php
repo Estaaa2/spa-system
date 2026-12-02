@@ -19,6 +19,26 @@
     $inputClass = 'w-full min-h-[44px] px-3 py-2 text-sm border border-gray-300 rounded-xl focus:border-[#8B7355] focus:ring-1 focus:ring-[#8B7355]/30 focus:outline-none dark:bg-gray-700 dark:border-gray-600 dark:text-white';
 
     $receivablePayloads = $receivablePurchaseOrders->mapWithKeys(function ($purchaseOrder) {
+        $items = $purchaseOrder->items->map(function ($item) {
+            $accepted = (float) $item->goodsReceiptItems->sum('accepted_quantity');
+            $ordered = (float) $item->quantity;
+            $outstanding = max(round($ordered - $accepted, 3), 0);
+
+            return [
+                'id' => $item->id,
+                'product_id' => $item->product_id,
+                'product_name' => $item->product?->name ?? 'Unknown Product',
+                'ordered' => $ordered,
+                'accepted' => $accepted,
+                'outstanding' => $outstanding,
+                'unit' => $item->unit ?: 'unit',
+            ];
+        });
+
+        // Fully accepted lines are done. Lines short because of rejections stay
+        // receivable because their accepted quantity is still below ordered.
+        $openItems = $items->filter(fn ($item) => $item['outstanding'] > 0)->values();
+
         return [
             $purchaseOrder->id => [
                 'id' => $purchaseOrder->id,
@@ -26,21 +46,8 @@
                 'status' => $purchaseOrder->status,
                 'expected_delivery_date' => $purchaseOrder->expected_delivery_date?->format('Y-m-d'),
                 'store_url' => route('inventory.goods-receipts.store', $purchaseOrder),
-                'items' => $purchaseOrder->items->map(function ($item) {
-                    $accepted = (float) $item->goodsReceiptItems->sum('accepted_quantity');
-                    $ordered = (float) $item->quantity;
-                    $outstanding = max(round($ordered - $accepted, 3), 0);
-
-                    return [
-                        'id' => $item->id,
-                        'product_id' => $item->product_id,
-                        'product_name' => $item->product?->name ?? 'Unknown Product',
-                        'ordered' => $ordered,
-                        'accepted' => $accepted,
-                        'outstanding' => $outstanding,
-                        'unit' => $item->unit ?: 'unit',
-                    ];
-                })->values(),
+                'items' => $openItems,
+                'completed_count' => $items->count() - $openItems->count(),
             ],
         ];
     });
@@ -267,9 +274,11 @@
                     :value="selectedOrder?.id || ''"
                 >
 
+                <x-required-note />
+
                 <div>
                     <label for="purchase_order_select" class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                        Purchase Order
+                        Purchase Order <x-required-mark />
                     </label>
 
                     <select
@@ -335,7 +344,8 @@
                             type="text"
                             name="delivery_reference"
                             value="{{ old('delivery_reference') }}"
-                            placeholder="Example: DR-2026-001"
+                            maxlength="255"
+                            placeholder="e.g. DR-2026-001"
                             class="{{ $inputClass }}"
                         >
                     </div>
@@ -385,7 +395,7 @@
                                 <div class="grid gap-4 sm:grid-cols-3">
                                     <div>
                                         <label class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                                            Delivered
+                                            Delivered <x-required-mark />
                                         </label>
 
                                         <input
@@ -402,7 +412,7 @@
 
                                     <div>
                                         <label class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                                            Accepted
+                                            Accepted <x-required-mark />
                                         </label>
 
                                         <input
@@ -419,13 +429,14 @@
 
                                     <div>
                                         <label class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                                            Rejected
+                                            Rejected <x-required-mark />
                                         </label>
 
                                         <input
                                             type="number"
                                             min="0"
                                             step="0.001"
+                                            :max="item.outstanding"
                                             :name="`items[${index}][rejected_quantity]`"
                                             x-model.number="item.rejected_quantity"
                                             class="{{ $inputClass }}"
@@ -437,13 +448,15 @@
                                 <div class="grid gap-4 mt-4 sm:grid-cols-2">
                                     <div x-show="Number(item.accepted_quantity || 0) > 0">
                                         <label class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                                            Batch Number
+                                            Batch Number <x-required-mark />
                                         </label>
 
                                         <input
                                             type="text"
                                             :name="`items[${index}][batch_number]`"
                                             x-model="item.batch_number"
+                                            maxlength="100"
+                                            placeholder="e.g. LOT-2026-0412"
                                             class="{{ $inputClass }}"
                                             :required="Number(item.accepted_quantity || 0) > 0"
                                         >
@@ -451,13 +464,15 @@
 
                                     <div x-show="Number(item.rejected_quantity || 0) > 0">
                                         <label class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                                            Rejection Reason
+                                            Rejection Reason <x-required-mark />
                                         </label>
 
                                         <input
                                             type="text"
                                             :name="`items[${index}][rejection_reason]`"
                                             x-model="item.rejection_reason"
+                                            maxlength="1000"
+                                            placeholder="e.g. Damaged packaging"
                                             class="{{ $inputClass }}"
                                             :required="Number(item.rejected_quantity || 0) > 0"
                                         >
@@ -484,6 +499,16 @@
                                 </div>
                             </div>
                         </template>
+
+                        <p
+                            x-show="selectedOrder.completed_count > 0"
+                            class="text-sm text-gray-500 dark:text-gray-400"
+                        >
+                            <i class="mr-1 text-emerald-600 fa-solid fa-circle-check dark:text-emerald-400" aria-hidden="true"></i>
+                            <span x-text="selectedOrder.completed_count"></span>
+                            <span x-text="selectedOrder.completed_count === 1 ? 'product is' : 'products are'"></span>
+                            already fully received and hidden from this receipt.
+                        </p>
                     </div>
                 </template>
 
@@ -496,6 +521,8 @@
                         id="receipt_notes"
                         name="notes"
                         rows="3"
+                        maxlength="2000"
+                        placeholder="Optional notes about this delivery"
                         class="{{ $inputClass }}"
                     >{{ old('notes') }}</textarea>
                 </div>

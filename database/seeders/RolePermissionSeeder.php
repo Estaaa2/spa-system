@@ -17,6 +17,7 @@ class RolePermissionSeeder extends Seeder
         'view staff',
         'create staff',
         'edit staff',
+        'edit staff schedules',
         'delete staff',
 
         'view branches',
@@ -76,6 +77,8 @@ class RolePermissionSeeder extends Seeder
         'view reports',
         'view decision support',
 
+        // Every employee files their own leave (Phase 6.3). Clocking in needs no permission.
+        'create leave requests',
     ];
 
     public function run(): void
@@ -131,6 +134,7 @@ class RolePermissionSeeder extends Seeder
             'view staff',
             'create staff',
             'edit staff',
+            'edit staff schedules',  // staff scheduling Phase 2: weekly pattern + one-off changes
             'delete staff',
 
             // ── Services ──────────────────────────────────────────────────────
@@ -205,6 +209,10 @@ class RolePermissionSeeder extends Seeder
             'edit admin profile',
             'manage system settings',
             'verify staff identity',   // approve/reject staff ID + selfie (platform admin only)
+            'manage refunds',          // send customer refunds and mark them sent (platform admin only)
+
+            // ── Customer chat ─────────────────────────────────────────────────
+            'reply to customer messages', // the spa's shared chat inbox (receptionist by default)
 
             // ── HR (Workforce Suite) ──────────────────────────────────────────
             'view hiring',
@@ -283,6 +291,7 @@ class RolePermissionSeeder extends Seeder
             'edit admin profile',
             'manage system settings',
             'verify staff identity',
+            'manage refunds',
         ]);
 
         // ── Owner ─────────────────────────────────────────────────────────────
@@ -302,6 +311,7 @@ class RolePermissionSeeder extends Seeder
             'view appointments',
             'edit appointments',
             'delete appointments',
+            'reply to customer messages',
 
             'view schedule',
 
@@ -321,6 +331,7 @@ class RolePermissionSeeder extends Seeder
             'view staff',
             'create staff',
             'edit staff',
+            'edit staff schedules',
             'delete staff',
 
             'view services',
@@ -411,6 +422,7 @@ class RolePermissionSeeder extends Seeder
             'book appointments',
             'view appointments',
             'edit appointments',
+            'reply to customer messages',
 
             'view schedule',
 
@@ -427,6 +439,7 @@ class RolePermissionSeeder extends Seeder
             'view staff',
             'create staff',
             'edit staff',
+            'edit staff schedules',
 
             'view services',
             'create treatments',
@@ -501,6 +514,7 @@ class RolePermissionSeeder extends Seeder
             'book appointments',
             'view appointments',
             'edit appointments',
+            'reply to customer messages',
 
             'view schedule',
             'view branches',
@@ -524,6 +538,7 @@ class RolePermissionSeeder extends Seeder
             'view staff',
             'create staff',
             'edit staff',
+            'edit staff schedules',
             'delete staff',
 
             'view branches',
@@ -582,6 +597,8 @@ class RolePermissionSeeder extends Seeder
             'view reports',
             'view decision support',
 
+            // Every employee files their own leave (Phase 6.3). Clocking in needs no permission.
+            'create leave requests',
         ]);
 
         // ── HR Head (central) ─────────────────────────────────────────────────

@@ -15,6 +15,7 @@ use App\Models\Staff;
 use App\Models\StaffRecurringItem;
 use App\Models\User;
 use App\Services\Payroll\Support\Decimal;
+use App\Services\Payroll\Support\InputLimits;
 use App\Services\Payroll\ValueObjects\EarningLine;
 use App\Services\Payroll\ValueObjects\PayPeriod;
 use App\Services\Payroll\ValueObjects\PayProfileSnapshot;
@@ -412,8 +413,11 @@ final class PayrollRunService
         }
         try {
             $amount = Decimal::round2(Decimal::of($amount, 'amount'));
-            if (! Decimal::isPositive($amount) || Decimal::cmp($amount, '9999999999.99') > 0) {
+            if (! Decimal::isPositive($amount)) {
                 $errors['amount'] = 'Amount must be more than zero (use ADJ_DEDUCTION to take money off).';
+            } elseif (Decimal::cmp($amount, (string) InputLimits::ADJUSTMENT_MAX) > 0) {
+                // payslip_lines.rate is DECIMAL(12,4): larger amounts failed the INSERT (HTTP 500).
+                $errors['amount'] = 'An adjustment cannot exceed '.InputLimits::peso(InputLimits::ADJUSTMENT_MAX).'.';
             }
         } catch (InvalidArgumentException) {
             $errors['amount'] = 'Amount must be a plain number, e.g. 1500.00.';
@@ -1022,7 +1026,7 @@ final class PayrollRunService
                     $this->calc->eemrFactor($p->payBasis, count($p->restDays), $end);
                 } catch (InvalidArgumentException) {
                     return ['warning' => new RunWarning(RunWarning::MISSING_EEMR_FACTOR, sprintf(
-                        '%s: not paid — the daily-paid pay profile has %d rest day(s) a week, but daily-paid staff need 1 or 2. Fix it on Staff Pay. [ref: pay profile #%d]',
+                        '%s: not paid — daily-paid staff need 1 or 2 rest days a week, but they have %d. Fix it in their work schedule (Staff page), or on Staff Pay if they have no schedule. [ref: pay profile #%d]',
                         $who, count($p->restDays), $p->id,
                     ), $id)];
                 }

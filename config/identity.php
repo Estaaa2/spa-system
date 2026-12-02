@@ -7,7 +7,7 @@
 |
 | Settings for the profile photo + ID + selfie verification that staff in
 | the treatment-provider pool must pass before they can be assigned online
-| home-service bookings. See claude/staff-verification-phases.md.
+| home-service bookings.
 |
 */
 
@@ -31,14 +31,13 @@ return [
      * whenever the notice text changes, so each submission records which
      * notice was shown.
      */
-    'consent_version' => '2026-10-28',
+    'consent_version' => '2026-11-06',
 
     /*
-     * Where staff send questions or requests about their verification data
-     * (access, correction, deletion). Shown in the consent notice. Set
-     * IDENTITY_PRIVACY_CONTACT in .env, e.g. privacy@levictas.lukew.cz.
+     * The privacy contact shown in the consent notice now comes from
+     * config/levictas.php → contact.email, shared with the Privacy Policy
+     * (landing footer Phase 2). IDENTITY_PRIVACY_CONTACT is no longer read.
      */
-    'privacy_contact' => env('IDENTITY_PRIVACY_CONTACT'),
 
     /*
      * Disk for every file in this feature. "local" is storage/app/private,
@@ -78,5 +77,13 @@ return [
      * data) are deleted by identity:purge once they are at least this old.
      */
     'orphan_grace_minutes' => 60,
+
+    /*
+     * A request nobody has reviewed within this many days is closed by the
+     * nightly identity:purge ("expired"), its ID and selfie are deleted and
+     * the staff member is emailed to submit again (RA 10173 Sec. 11(e):
+     * keep personal data only as long as necessary).
+     */
+    'pending_max_days' => (int) env('IDENTITY_PENDING_MAX_DAYS', 30),
 
 ];

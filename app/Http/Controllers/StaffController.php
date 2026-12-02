@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\TableFilters;
+
 use App\Models\User;
 use App\Models\Staff;
+use App\Models\StaffBranchDeployment;
 use App\Models\Branch;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
@@ -42,17 +45,38 @@ class StaffController extends Controller
             ->whereNull('deleted_at')
             ->count();
 
-        $staff = Staff::with(['user.roles', 'branch'])
+        $allStaff = Staff::with(['user.roles', 'branch'])
             ->where('spa_id', $user->spa_id)
             ->where('branch_id', $branchId)
             ->latest()
             ->get();
+
+        // Staff Directory filters (table filters workstream). Summary cards keep
+        // counting everyone ($allStaff); the table shows $staff.
+        // Only roles someone in this branch has, so the list stays short.
+        $roleOptions = $allStaff->map(fn (Staff $m) => $m->user?->roles->pluck('name')->first())->filter()->unique()->sort()
+            ->mapWithKeys(fn ($r) => [$r => PayrollPermissions::roleLabel($r)])->all();
+        $filters = [
+            'q'      => TableFilters::search($request),
+            'role'   => TableFilters::choice($request, 'role', array_keys($roleOptions)),
+            'status' => TableFilters::choice($request, 'status', ['active', 'paused']),
+        ];
+        $staff = $allStaff->filter(fn (Staff $m) =>
+            TableFilters::matches($filters['q'], trim(($m->user?->first_name ?? '').' '.($m->user?->middle_name ?? '').' '.($m->user?->last_name ?? '')), trim(($m->user?->first_name ?? '').' '.($m->user?->last_name ?? '')), $m->user?->email)
+            && ($filters['role'] === null || $m->user?->roles->pluck('name')->first() === $filters['role'])
+            && ($filters['status'] === null || ($filters['status'] === 'paused' ? $m->plan_paused_at !== null : $m->plan_paused_at === null))
+        )->values();
+        $activeFilters = TableFilters::activeCount($filters);
 
         // Staff paused because the spa is over its plan's staff limit.
         $pausedStaffCount = $spa?->planPausedStaffCount() ?? 0;
 
         return view('staff.index', compact(
             'staff',
+            'allStaff',
+            'filters',
+            'activeFilters',
+            'roleOptions',
             'hasManpower',
             'staffLimit',
             'activeStaffCount',
@@ -126,7 +150,7 @@ class StaffController extends Controller
             $user->assignRole($validated['roles']);
             $user->markEmailAsVerified();
 
-            Staff::create([
+            $staff = Staff::create([
                 'user_id'           => $user->id,
                 'spa_id'            => $currentUser->spa_id,
                 'branch_id'         => $branchId,
@@ -135,6 +159,9 @@ class StaffController extends Controller
                 // Therapists are always in the pool; the flag is for other roles.
                 'performs_treatments' => $validated['roles'] !== 'therapist' && ! empty($validated['performs_treatments']),
             ]);
+
+            // Hired applicant added here by hand: tie it to their approved interview.
+            app(\App\Services\RecruitmentWorkflowService::class)->linkStaffToApprovedApplicant($staff);
 
             Mail::to($user->email)->send(new StaffCredentialsMail($user, $tempPassword));
         });
@@ -172,6 +199,10 @@ class StaffController extends Controller
 
         $this->assertManageable($staff);
 
+        if ($this->isOwnAccount($staff)) {
+            return back()->with('error', 'You cannot change your own role. Ask the owner or another staff manager.');
+        }
+
         $spa = Auth::user()->spa;
 
         if (
@@ -191,6 +222,14 @@ class StaffController extends Controller
         try {
             if ($staff->user) {
                 $staff->user->syncRoles([$validated['roles']]);
+            }
+
+            // Promoted to HR Head / Finance Head: they now cover every branch, so
+            // any deployment still waiting to start is closed.
+            if (in_array($validated['roles'], PayrollPermissions::HEAD_ROLES, true)) {
+                StaffBranchDeployment::where('staff_id', $staff->id)
+                    ->whereIn('status', ['pending', 'approved'])
+                    ->update(['status' => 'cancelled']);
             }
 
             // Q37. Therapists are always in the pool, so the flag stays off for them.
@@ -215,6 +254,10 @@ class StaffController extends Controller
 
         if ($this->isHeadAccount($staff) && ! Auth::user()->hasRole('owner')) {
             return back()->with('error', 'Only the owner can remove an HR Head or Finance Head account.');
+        }
+
+        if ($this->isOwnAccount($staff)) {
+            return back()->with('error', 'You cannot remove your own account.');
         }
 
         try {
@@ -262,7 +305,12 @@ class StaffController extends Controller
         }
     }
 
-    private function isHeadAccount(Staff $staff): bool
+    private function isOwnAccount(Staff $staff): bool
+    {
+        return (int) $staff->user_id === (int) Auth::id();
+    }
+
+        private function isHeadAccount(Staff $staff): bool
     {
         return (bool) $staff->user?->hasAnyRole(PayrollPermissions::HEAD_ROLES);
     }

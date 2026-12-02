@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Legal\Terms;
 use App\Models\Booking;
 use App\Models\Branch;
 use App\Models\OnlineReservationPayment;
@@ -15,7 +16,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class OnlineBookingCheckoutController extends Controller
@@ -45,6 +46,13 @@ class OnlineBookingCheckoutController extends Controller
             'appointment_date' => ['required', 'date', 'after_or_equal:today', 'before_or_equal:' . now()->addDays(self::MAX_ADVANCE_DAYS)->toDateString()],
             'start_time'       => ['required'],
             'payment_option'   => ['nullable', 'in:downpayment,full'],
+            // The web booking form must accept the Terms (Phase 2, Q10-A).
+            // The Flutter app shares this endpoint and may not send it yet, so
+            // on the API it is checked only when present; record it either way.
+            'terms_agreed'     => [$request->is('api/*') ? 'sometimes' : 'required', 'accepted'],
+        ], [
+            'terms_agreed.required' => 'Please read and accept the Terms and Conditions to book.',
+            'terms_agreed.accepted' => 'Please read and accept the Terms and Conditions to book.',
         ]);
 
         $spa = Spa::find($validated['spa_id']);
@@ -137,6 +145,18 @@ class OnlineBookingCheckoutController extends Controller
             return $this->fail($request, "Please select a time within spa operating hours: {$hours->opening_time} - {$hours->closing_time}");
         }
 
+        // A slot can go stale between viewing and paying: today's start must still
+        // be ahead (attendance-aware booking Phase 1, Q6 A) and at least the
+        // online minimum notice away (Phase 3, D7). Same rule as the slot grid.
+        $startAt = Carbon::parse($validated['appointment_date'] . ' ' . $start->format('H:i'));
+        if ($startAt->lte(now())) {
+            return $this->fail($request, 'That time has already passed. Please choose a later time.');
+        }
+        if ($startAt->lt(self::earliestOnlineStart())) {
+            return $this->fail($request, 'Online bookings need at least ' . self::minNoticeMinutes()
+                . " minutes' notice. Please choose a later time, or call the spa.");
+        }
+
         $durationMinutes = $item->duration ?? ($item->total_duration ?? 60);
         $endTime         = $start->copy()->addMinutes($durationMinutes)->format('H:i');
 
@@ -186,7 +206,9 @@ class OnlineBookingCheckoutController extends Controller
         $isFullPayment = $paymentOption === 'full';
         $amountCharged = $isFullPayment ? round($fullAmount, 2) : $downpaymentAmount;
 
-        $pending = DB::transaction(function () use ($validated, $item, $bookableType, $fullAmount, $downpaymentAmount, $paymentOption, $amountCharged) {
+        $termsAccepted = $request->boolean('terms_agreed');
+
+        $pending = DB::transaction(function () use ($validated, $item, $bookableType, $fullAmount, $downpaymentAmount, $paymentOption, $amountCharged, $termsAccepted) {
             return OnlineReservationPayment::create([
                 'user_id'              => Auth::id(),
                 'spa_id'               => $validated['spa_id'],
@@ -207,17 +229,15 @@ class OnlineBookingCheckoutController extends Controller
                 'start_time'           => $validated['start_time'],
                 'payment_status'       => 'pending',
                 'reservation_status'   => 'awaiting_payment',
+                'terms_version'        => $termsAccepted ? Terms::VERSION : null,
+                'terms_accepted_at'    => $termsAccepted ? now() : null,
             ]);
         });
 
-        $secretKey = \App\Services\PayMongo::secretKey();
-
-        //PAYMONGO API CALL
+        //PAYMONGO API CALL (shared client: connect/total timeouts, one safe retry)
         try {
-            $response = Http::withBasicAuth($secretKey, '')
-                ->timeout(15) // fail fast instead of hanging for 30s
-                ->acceptJson()
-                ->post('https://api.paymongo.com/v1/checkout_sessions', [
+            $response = \App\Services\PayMongo::http()
+                ->post(\App\Services\PayMongo::API_BASE . '/checkout_sessions', [
                     'data' => [
                         'attributes' => [
                             'send_email_receipt' => true,
@@ -258,6 +278,11 @@ class OnlineBookingCheckoutController extends Controller
 
         } catch (ConnectionException $e) {
             // DNS timeout or network failure reaching PayMongo
+            Log::error('PayMongo booking checkout: connection failed', [
+                'reservation_id' => $pending->id,
+                'message'        => $e->getMessage(),
+            ]);
+
             $pending->update([
                 'payment_status'     => 'failed',
                 'reservation_status' => 'failed',
@@ -389,6 +414,7 @@ class OnlineBookingCheckoutController extends Controller
         $cursor  = $opening->copy();
         $now     = now();
         $isToday = Carbon::parse($validated['appointment_date'])->isToday();
+        $earliest = self::earliestOnlineStart();
 
         while ($cursor->lt($closing)) {
             $slotStart = $cursor->copy();
@@ -398,6 +424,9 @@ class OnlineBookingCheckoutController extends Controller
                 $slots[] = ['time' => $slotStart->format('H:i'), 'available' => false, 'reason' => 'past_closing'];
             } elseif ($isToday && $slotStart->lte($now)) {
                 $slots[] = ['time' => $slotStart->format('H:i'), 'available' => false, 'reason' => 'past'];
+            } elseif ($isToday && $slotStart->lt($earliest)) {
+                // Inside the online minimum notice (Phase 3, D7 / Q2 A).
+                $slots[] = ['time' => $slotStart->format('H:i'), 'available' => false, 'reason' => 'too_soon'];
             } else {
                 $from = $slotStart->format('H:i');
                 $to   = $slotEnd->format('H:i');
@@ -409,10 +438,14 @@ class OnlineBookingCheckoutController extends Controller
 
                 // Home service with nobody verified free, while someone unverified
                 // is: say why, instead of a plain "fully booked" (Q35).
+                // Nobody's shift covers the slot (rest days, days off, leave, short
+                // shifts): say so instead of "fully booked" (staff scheduling
+                // Phase 3, Q3 A).
                 $reason = match (true) {
                     $customerBusy => 'already_booked',
                     $free > 0     => null,
                     $isHome && $day->capacityBetween($from, $to) > 0 => 'no_verified_therapist',
+                    $day->onShiftBetween($from, $to)->isEmpty() => 'no_therapist_on_shift',
                     default       => 'fully_booked',
                 };
 
@@ -433,6 +466,8 @@ class OnlineBookingCheckoutController extends Controller
             'home_service_available' => $day->hasVerifiedMember(),
             'opening_time' => $hours->opening_time,
             'closing_time' => $hours->closing_time,
+            // Phase 3 (additive): the notice window behind reason "too_soon".
+            'min_notice_minutes' => self::minNoticeMinutes(),
             'slots'        => $slots,
         ]);
     }
@@ -442,7 +477,8 @@ class OnlineBookingCheckoutController extends Controller
      * Query: branch_id
      *
      * Returns every date a customer may book: from today up to the 30-day
-     * limit, leaving out the days the branch is closed. The booking form's
+     * limit, leaving out the days the branch is closed and the days no
+     * therapist is working (staff scheduling Phase 3). The booking form's
      * calendar greys out any date that is not in this list.
      */
     public function availableDays(Request $request)
@@ -470,6 +506,10 @@ class OnlineBookingCheckoutController extends Controller
             }
         }
 
+        // Staff scheduling Phase 3 (Q3 A): leave out open days on which no
+        // therapist is working (rest days, days off, leave). Same list shape.
+        $dates = $this->assigner->datesWithSomeoneWorking((int) $branch->spa_id, (int) $branch->id, $dates);
+
         return response()->json([
             'dates' => $dates,
             'first' => $today->toDateString(),
@@ -485,6 +525,18 @@ class OnlineBookingCheckoutController extends Controller
      * Return a validation-style error response.
      * JSON (422) for AJAX/fetch requests, classic redirect-back for normal form posts.
      */
+    /** Online minimum notice in minutes (config/booking.php, Phase 3 D7). */
+    public static function minNoticeMinutes(): int
+    {
+        return max(0, (int) config('booking.online_min_notice_minutes', 30));
+    }
+
+    /** The earliest start time an online booking may have right now. */
+    public static function earliestOnlineStart(): Carbon
+    {
+        return now()->addMinutes(self::minNoticeMinutes());
+    }
+
     private function fail(Request $request, string $message, int $status = 422)
     {
         if ($request->expectsJson()) {

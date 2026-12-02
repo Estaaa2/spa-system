@@ -10,12 +10,17 @@ namespace App\Services\Payroll\ValueObjects;
  * (for the preceding-workday rule). $closedWeekdays = day names on which the
  * home branch is closed (operating_hours.is_closed) — "non-working day in the
  * establishment" for Omnibus Rules Book III Rule IV Sec. 6(c).
+ * $closedWeekdaysByBranch = the same per branch id, so a date is checked against
+ * the branch the staff member worked at that day (deployments; staff scheduling
+ * Phase 1, decision Q4). A branch missing from the map falls back to the home list.
  */
 final readonly class CutoffContext
 {
     /**
      * @param array<string, Holiday> $holidays       keyed by Y-m-d
      * @param list<string>           $closedWeekdays e.g. ['Monday']
+     * @param array<int, list<string>> $closedWeekdaysByBranch branch id → day names
+     * @param array<string, bool>      $restDates              Y-m-d → scheduled rest day (only dates a schedule governs)
      */
     public function __construct(
         public int $staffId,
@@ -28,12 +33,32 @@ final readonly class CutoffContext
         public ProfileTimeline $timeline,
         public array $holidays,
         public array $closedWeekdays = [],
+        public array $closedWeekdaysByBranch = [],
+        public array $restDates = [],
     ) {
     }
 
-    public function isBranchClosed(string $ymd): bool
+    /**
+     * Is $ymd a rest day for pay? The work schedule's answer for that date when
+     * one governs it ($restDates: weekly pattern + rest-day swaps, staff scheduling
+     * Phase 4, D3 B), otherwise the pay profile's rest days.
+     */
+    public function isRestDay(PayProfileSnapshot $p, string $ymd): bool
     {
-        return in_array((new \DateTimeImmutable($ymd))->format('l'), $this->closedWeekdays, true);
+        return array_key_exists($ymd, $this->restDates) ? $this->restDates[$ymd] : $p->isRestDay($ymd);
+    }
+
+    /**
+     * Is $ymd a closed day at $branchId (the attendance row's branch), or at the
+     * home branch when no branch is given or the branch is not in the map?
+     */
+    public function isBranchClosed(string $ymd, ?int $branchId = null): bool
+    {
+        $closed = $branchId !== null && array_key_exists($branchId, $this->closedWeekdaysByBranch)
+            ? $this->closedWeekdaysByBranch[$branchId]
+            : $this->closedWeekdays;
+
+        return in_array((new \DateTimeImmutable($ymd))->format('l'), $closed, true);
     }
 
     /** @return list<string> every date in [periodStart, periodEnd] */

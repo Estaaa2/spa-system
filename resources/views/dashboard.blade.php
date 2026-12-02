@@ -3,6 +3,20 @@
 @section('title', 'Dashboard')
 @section('content')
 @php
+    // Badge colours per TherapistDayStatus key (Phase 3, D6 / Q3 A). Kept
+    // here, not in PHP classes, because Tailwind only scans the views.
+    $therapistStatusClasses = [
+        'absent'         => 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+        'on_leave'       => 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300',
+        'clocked_out'    => 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+        'in_session'     => 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
+        'not_clocked_in' => 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
+        'available'      => 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+        'finished'       => 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+        'free'           => 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400',
+        'off_today'      => 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400',
+    ];
+
     $user = auth()->user();
     $now  = now();
 
@@ -40,6 +54,7 @@
     $canAlerts          = $user->hasBranchPermission('view dashboard alerts');
     $canBookingBtn      = $user->hasBranchPermission('view dashboard booking button');
     $canMyToday         = $user->seesMyTodayWidget();
+    $showClockCard      = $user->hasAttendanceSelfService();
 
     // Quick Actions permission flags — also branch-aware.
     $canBookAppointments  = $user->hasBranchPermission('book appointments');
@@ -92,6 +107,10 @@
 
     {{-- Online home-service visits and the arrival code (staff verification Phase 5). --}}
     @include('partials.home-visits')
+
+    {{-- Decision Support: "Needs your decision" card + once-a-day pop-up (DSS revamp, D5).
+         Replaces the old commented-out "Insights" quick action. --}}
+    @include('partials.dss-dashboard')
 
     @if($pendingDeploymentResponse)
     <div id="deployment-response-card" class="overflow-hidden bg-white border shadow-sm border-amber-200 rounded-2xl dark:bg-gray-800 dark:border-amber-800/40">
@@ -146,7 +165,7 @@
                     @csrf
                     <input type="hidden" name="response" value="declined">
                     <label for="decline_reason" class="text-xs font-semibold text-gray-600 dark:text-gray-400">
-                        Please tell us why you're declining (required):
+                        Please tell us why you're declining (required): <x-required-mark />
                     </label>
                     <textarea name="decline_reason" id="decline_reason" rows="2" required maxlength="1000"
                               class="mt-1.5 w-full text-sm rounded-xl border-gray-200 dark:border-gray-700 dark:bg-gray-900 focus:ring-[#8B7355] focus:border-[#8B7355]"
@@ -167,7 +186,8 @@
     </div>
 @endif
 
-@if(!$pendingDeploymentResponse && $myStaff)
+{{-- HR Head / Finance Head work across every branch, so no transfer widget. --}}
+@if(!$pendingDeploymentResponse && $myStaff && ! auth()->user()?->isHead())
     @if($myOpenDeployment)
         {{-- They already have an open request in flight --}}
         <div class="flex items-center justify-between gap-4 px-6 py-4 bg-white border border-gray-200 shadow-sm rounded-2xl dark:bg-gray-800 dark:border-gray-700">
@@ -253,7 +273,7 @@
                         <div class="px-4 py-6 space-y-4 sm:px-6">
                             <div>
                                 <label class="block mb-1.5 text-sm font-medium text-gray-900 dark:text-white">
-                                    Target Branch <span class="text-red-500">*</span>
+                                    Target Branch <x-required-mark />
                                 </label>
 
                                 <select name="to_branch_id" required
@@ -270,7 +290,7 @@
 
                             <div>
                                 <label class="block mb-1.5 text-sm font-medium text-gray-900 dark:text-white">
-                                    Start Date <span class="text-red-500">*</span>
+                                    Start Date <x-required-mark />
                                 </label>
 
                                 <input type="date"
@@ -307,11 +327,12 @@
 
                             <div>
                                 <label class="block mb-1.5 text-sm font-medium text-gray-900 dark:text-white">
-                                    Reason <span class="text-red-500">*</span>
+                                    Reason <x-required-mark />
                                 </label>
 
                                 <textarea name="notes"
                                     rows="3"
+                                    maxlength="1000"
                                     required
                                     placeholder="Why are you requesting this transfer?"
                                     class="block w-full px-3 py-2 text-sm text-gray-900 bg-white border border-gray-300 resize-none rounded-xl focus:ring-[#8B7355] focus:border-[#8B7355] dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white"></textarea>
@@ -369,12 +390,10 @@
     }());
 </script>
 
-    {{-- ════════════════════════════════════════════════════════════════════
-         THERAPIST PERSONAL VIEW  (view dashboard my today)
-    ═══════════════════════════════════════════════════════════════════════ --}}
-    @if($canMyToday)
-
-        {{-- Attendance Status --}}
+    {{-- Clock-in card: every active staff member (Phase 6.3 — employee
+         self-service). The nightly attendance:finalize-day job marks anyone
+         without a record absent, so everyone who can be marked gets the nudge. --}}
+    @if($showClockCard)
         <div class="p-4 border sm:p-5 rounded-2xl {{ $myAttendanceToday && $myAttendanceToday->time_in && !$myAttendanceToday->time_out ? 'bg-emerald-50 border-emerald-200 dark:bg-emerald-900/10 dark:border-emerald-800' : 'bg-amber-50 border-amber-200 dark:bg-amber-900/10 dark:border-amber-800' }}">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -391,19 +410,24 @@
                         <p class="text-xs text-gray-500 dark:text-gray-400">Today's attendance is complete.</p>
                     @endif
                 </div>
+                {{-- Both buttons open the Attendance page's confirmation (help guides Phase 2):
+                     it shows the shift and today's bookings, and asks for the reason an early
+                     clock-out needs. Posting straight from here skipped all of that, and the
+                     server refused early clock-outs for the missing reason. --}}
                 @if(!$myAttendanceToday || !$myAttendanceToday->time_in)
-                    <form method="POST" action="{{ route('attendance.clock-in') }}">
-                        @csrf
-                        <button type="submit" class="px-4 py-2 text-sm font-semibold text-white rounded-xl bg-[#8B7355] hover:bg-[#7A6348]">Clock In</button>
-                    </form>
+                    <a href="{{ route('attendance.index', ['clock' => 'in']) }}" class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-sm font-semibold text-white rounded-xl bg-[#8B7355] hover:bg-[#7A6348] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] focus-visible:ring-offset-2">Clock In</a>
                 @elseif(!$myAttendanceToday->time_out)
-                    <form method="POST" action="{{ route('attendance.clock-out') }}">
-                        @csrf
-                        <button type="submit" class="px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700">Clock Out</button>
-                    </form>
+                    <a href="{{ route('attendance.index', ['clock' => 'out']) }}" class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2">Clock Out</a>
                 @endif
             </div>
         </div>
+
+    @endif
+
+    {{-- ════════════════════════════════════════════════════════════════════
+         THERAPIST PERSONAL VIEW  (view dashboard my today)
+    ═══════════════════════════════════════════════════════════════════════ --}}
+    @if($canMyToday)
 
         {{-- Personal stat cards --}}
         <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -622,13 +646,13 @@
             @if($canRevenue)
             <div class="p-4 bg-white border border-gray-200 shadow-sm sm:p-5 rounded-2xl dark:bg-gray-800 dark:border-gray-700">
                 <div class="flex items-center justify-between gap-2">
-                    <p class="min-w-0 text-xs font-semibold tracking-wide text-gray-500 uppercase truncate dark:text-gray-400">Collected</p>
+                    <p class="min-w-0 text-xs font-semibold tracking-wide text-gray-500 uppercase truncate dark:text-gray-400">Paid</p>
                     <div class="flex items-center justify-center flex-shrink-0 w-8 h-8 rounded-xl bg-[#8B7355]/10 dark:bg-[#C4A97D]/10">
                         <i class="fa-solid fa-peso-sign text-[#8B7355] dark:text-[#C4A97D] text-sm"></i>
                     </div>
                 </div>
                 <p id="kpi-collected" class="mt-3 text-3xl font-bold text-gray-900 dark:text-white">₱{{ number_format($collectedToday ?? 0, 0) }}</p>
-                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Revenue today</p>
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400" title="Deposits and payments on today's appointments, any status. Service revenue is on the Revenue page.">Toward today's appointments</p>
             </div>
             @else
             <div class="p-4 bg-white border border-gray-200 shadow-sm sm:p-5 rounded-2xl dark:bg-gray-800 dark:border-gray-700">
@@ -842,18 +866,13 @@
                                 $loadPct >= 40  => 'bg-[#8B7355]',
                                 default          => 'bg-emerald-500',
                             };
-                            $statusLabel = match(true) {
-                                $ongoing > 0   => 'In Session',
-                                $remaining > 0 => 'Available',
-                                $done > 0      => 'Finished',
-                                default        => 'Free',
-                            };
-                            $statusBadge = match($statusLabel) {
-                                'In Session' => 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-                                'Available'  => 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-                                'Finished'   => 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-                                default      => 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400',
-                            };
+                            // Attendance first, then bookings (attendance-aware booking Phase 3,
+                            // D6): decided by TherapistDayStatus, same as the polling JSON.
+                            $dayStatus   = $therapist->day_status ?? null;
+                            $statusLabel = $dayStatus['label'] ?? 'Free';
+                            $statusBadge = $therapistStatusClasses[$dayStatus['key'] ?? 'free'] ?? $therapistStatusClasses['free'];
+                            $statusNote  = $dayStatus['note'] ?? null;
+                            $statusWarn  = $dayStatus['note_warn'] ?? false;
                         @endphp
                         <div class="px-4 py-4 sm:px-6">
                             <div class="flex items-center justify-between gap-3">
@@ -868,9 +887,14 @@
                                         <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">{{ $therapist->email }}</p>
                                     </div>
                                 </div>
-                                <span class="flex-shrink-0 inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full {{ $statusBadge }}">
-                                    {{ $statusLabel }}
-                                </span>
+                                <div class="flex flex-col items-end flex-shrink-0 gap-0.5">
+                                    <span class="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full {{ $statusBadge }}">
+                                        {{ $statusLabel }}
+                                    </span>
+                                    @if($statusNote)
+                                        <span class="text-[11px] {{ $statusWarn ? 'font-medium text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400' }}">{{ $statusNote }}</span>
+                                    @endif
+                                </div>
                             </div>
                             <div class="mt-3">
                                 <div class="flex items-center justify-between mb-1">
@@ -918,6 +942,7 @@
         $overloaded      = $overbookedTherapists  ?? 0;
         $pendingLeave    = $pendingLeaveRequests  ?? 0;
         $pendingReassign = $pendingReassignments  ?? 0;
+        $toCheckout      = $needsCheckout         ?? 0;
 
         $alertCardBase     = 'flex items-center gap-3 p-3 rounded-xl cursor-pointer hover:opacity-80 transition-opacity';
         $alertIconWrapBase = 'flex items-center justify-center w-9 h-9 rounded-xl flex-shrink-0';
@@ -951,6 +976,10 @@
              'href'=>route('appointments.index'),'count'=>$late,
              'singular'=>'Late Check-in','plural'=>'Late Check-ins',
              'activeSub'=>'Pending past their start time','idleSub'=>'All on time'],
+            ['key'=>'needs-checkout','field'=>'needs_checkout','tone'=>'amber','icon'=>'fa-cash-register',
+             'href'=>route('appointments.index').'#needs-checkout','count'=>$toCheckout,
+             'singular'=>'Needs Checkout','plural'=>'Need Checkout',
+             'activeSub'=>'Ended but never closed','idleSub'=>'All appointments closed'],
             ['key'=>'noshow','field'=>'no_shows','tone'=>'red','icon'=>'fa-user-xmark',
              'href'=>route('appointments.index'),'count'=>$cancelled,
              'singular'=>'No-show Today','plural'=>'No-shows Today',
@@ -968,6 +997,15 @@
              'singular'=>'Reassignment Request','plural'=>'Reassignment Requests',
              'activeSub'=>'Needs a replacement therapist','idleSub'=>'None pending'],
         ];
+
+        // Clock-in guard (Nov 16): only for roles with edit attendance (the
+        // controller leaves $lateClockInReviews null for everyone else).
+        if (($lateClockInReviews ?? null) !== null) {
+            $alertDefs[] = ['key'=>'clockin-review','field'=>'late_clock_in_reviews','tone'=>'amber','icon'=>'fa-user-clock',
+             'href'=>route('attendance.index'),'count'=>$lateClockInReviews,
+             'singular'=>'Clock-in to Review','plural'=>'Clock-ins to Review',
+             'activeSub'=>($lateClockInThreshold ?? 30).'+ min after shift start: late or forgot?','idleSub'=>'No late clock-ins today'];
+        }
 
         $anyAlertActive = collect($alertDefs)->contains(fn ($a) => $a['count'] > 0);
 
@@ -1380,6 +1418,7 @@
             return;
         }
 
+        const THERAPIST_STATUS_CLASSES = @json($therapistStatusClasses);
         const capacity = 8;
         const rows = therapists.map(t => {
             const total     = t.total_today;
@@ -1393,17 +1432,12 @@
                             : loadPct >= 40  ? 'bg-[#8B7355]'
                             : 'bg-emerald-500';
 
-            const statusLabel = ongoing > 0   ? 'In Session'
-                              : remaining > 0 ? 'Available'
-                              : done > 0      ? 'Finished'
-                              : 'Free';
-
-            const statusBadge = {
-                'In Session': 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-                'Available':  'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-                'Finished':   'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-                'Free':       'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400',
-            }[statusLabel] ?? 'bg-gray-100 text-gray-500';
+            // Decided on the server (TherapistDayStatus, Phase 3 D6): attendance first.
+            const statusLabel = t.status_label || 'Free';
+            const statusBadge = THERAPIST_STATUS_CLASSES[t.status_key] || THERAPIST_STATUS_CLASSES.free;
+            const statusNote  = t.status_note
+                ? `<span class="text-[11px] ${t.status_note_warn ? 'font-medium text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400'}">${esc(t.status_note)}</span>`
+                : '';
 
             const initial  = (t.first_name ?? '?').charAt(0).toUpperCase();
             const fullName = ((t.first_name ?? '') + ' ' + (t.last_name ?? '')).trim();
@@ -1420,9 +1454,12 @@
                             <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">${esc(t.email)}</p>
                         </div>
                     </div>
-                    <span class="flex-shrink-0 inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full ${statusBadge}">
-                        ${statusLabel}
-                    </span>
+                    <div class="flex flex-col items-end flex-shrink-0 gap-0.5">
+                        <span class="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full ${statusBadge}">
+                            ${esc(statusLabel)}
+                        </span>
+                        ${statusNote}
+                    </div>
                 </div>
                 <div class="mt-3">
                     <div class="flex items-center justify-between mb-1">

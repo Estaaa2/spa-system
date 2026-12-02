@@ -1,12 +1,6 @@
-const btn = document.getElementById('mobile-menu-button');
-const menu = document.getElementById('mobile-menu');
-btn?.addEventListener('click', () => menu.classList.toggle('hidden'));
-
-const nav = document.getElementById('topNav');
-window.addEventListener('scroll', () => {
-    if (window.scrollY > 10) nav?.classList.add('nav-scrolled');
-    else nav?.classList.remove('nav-scrolled');
-});
+// Navbar behaviour (mobile menu, scroll glass, profile dropdown, logout
+// window) is shared with the public pages (landing footer Phase 1).
+import './landing-nav.js';
 
 let selectedSpa = null;
 let spaMap      = null;
@@ -22,10 +16,6 @@ const PROFILE_CAVITE_LAT_MAX = 14.520;
 const PROFILE_CAVITE_LNG_MIN = 120.620;
 const PROFILE_CAVITE_LNG_MAX = 121.100;
 const PROFILE_CAVITE_VIEWBOX = `${PROFILE_CAVITE_LNG_MIN},${PROFILE_CAVITE_LAT_MAX},${PROFILE_CAVITE_LNG_MAX},${PROFILE_CAVITE_LAT_MIN}`; // left,top,right,bottom — for Nominatim
-
-const profileDropdownBtn  = document.getElementById('profileDropdownBtn');
-const profileDropdownMenu = document.getElementById('profileDropdownMenu');
-const profileChevron      = document.getElementById('profileChevron');
 
 // =====================================================
 // FIX: Use local date instead of UTC
@@ -44,31 +34,6 @@ function isBookingPastNow(b) {
     const appointmentEnd = new Date(`${b.date_raw}T${timePart}`);
     return appointmentEnd.getTime() <= Date.now();
 }
-
-// =====================================================
-// PROFILE DROPDOWN
-// =====================================================
-
-function closeProfileDropdown() {
-    profileDropdownMenu?.classList.add('hidden');
-    profileChevron?.classList.remove('rotate-180');
-}
-
-profileDropdownBtn?.addEventListener('click', function (e) {
-    e.stopPropagation();
-    const isHidden = profileDropdownMenu.classList.contains('hidden');
-    if (isHidden) {
-        profileDropdownMenu.classList.remove('hidden');
-        profileChevron?.classList.add('rotate-180');
-    } else {
-        closeProfileDropdown();
-    }
-});
-
-document.addEventListener('click', function (e) {
-    const wrapper = document.getElementById('profileDropdownWrapper');
-    if (wrapper && !wrapper.contains(e.target)) closeProfileDropdown();
-});
 
 // Customer profile photo (D13): checks the size here so a too-large photo
 // doesn't upload for nothing, then submits #customerPhotoForm.
@@ -91,35 +56,50 @@ function submitCustomerPhoto(input) {
     input.form.submit();
 }
 
-function openLogoutModal() {
-    document.getElementById('logoutModal').classList.remove('hidden');
-    document.body.classList.add('overflow-hidden');
-}
-
-function closeLogoutModal() {
-    document.getElementById('logoutModal').classList.add('hidden');
-    document.body.classList.remove('overflow-hidden');
-}
-
-window.openLogoutModal  = openLogoutModal;
-window.closeLogoutModal = closeLogoutModal;
-
 // =====================================================
 // SPA MODAL
 // =====================================================
+/*
+  Spa modal rework (Nov 2026): sheet on phones, dialog from sm, same contract as
+  bookingDetailsModal — focus goes to the title on open and back to the trigger
+  on close, Tab stays inside, Escape is in the shared top-most-wins handler.
+  Every class toggled here is written out in welcome.blade.php so Tailwind
+  generates it (welcome.js is not in Tailwind's content globs).
+*/
 const spaModal     = document.getElementById('spaModal');
 const closeSpaBtns = document.querySelectorAll('[data-close-spa-modal]');
-let photos     = [];
-let photoIndex = 0;
+let photos         = [];
+let photoIndex     = 0;
+let spaReturnFocus = null;
 
-// D11: "Business verified" badge and "Owned by …" under the spa name. Toggles
-// classes that exist in welcome.blade.php (hidden / flex / inline-flex).
+// Labels and icons for the default amenities. The keys and labels mirror the
+// $defaultAmenities list in branches/edit.blade.php; keep the two in sync.
+// Custom amenities (typed by the spa) fall back to a prettified key and a
+// generic icon.
+const AMENITY_META = {
+    aircon:        ['Air Conditioning', 'fa-snowflake'],
+    private_rooms: ['Private Rooms',    'fa-door-closed'],
+    shower:        ['Shower',           'fa-shower'],
+    parking:       ['Parking',          'fa-square-parking'],
+    wifi:          ['WiFi',             'fa-wifi'],
+    locker:        ['Locker',           'fa-lock'],
+    pet_friendly:  ['Pet Friendly',     'fa-paw'],
+    sauna:         ['Sauna',            'fa-hot-tub-person'],
+};
+
+function amenityMeta(key) {
+    const raw = String(key ?? '');
+    if (AMENITY_META[raw]) return AMENITY_META[raw];
+    const label = raw.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    return [label, 'fa-circle-check'];
+}
+
+// D11: "Business verified" badge and "Owned by …" under the photos.
 function renderSpaOwner(spaData) {
-    const row      = document.getElementById('spaModalOwnerRow');
-    const badge    = document.getElementById('spaModalBusinessVerified');
-    const owner    = document.getElementById('spaModalOwner');
-    const nameEl   = document.getElementById('spaModalOwnerName');
-    if (!row || !badge || !owner || !nameEl) return;
+    const badge  = document.getElementById('spaModalBusinessVerified');
+    const owner  = document.getElementById('spaModalOwner');
+    const nameEl = document.getElementById('spaModalOwnerName');
+    if (!badge || !owner || !nameEl) return;
 
     const verified = spaData.business_verified === true;
     const name     = (spaData.owner_name || '').trim();
@@ -128,106 +108,180 @@ function renderSpaOwner(spaData) {
     badge.classList.toggle('inline-flex', verified);
     nameEl.textContent = name;
     owner.classList.toggle('hidden', name === '');
-    row.classList.toggle('hidden', !verified && name === '');
-    row.classList.toggle('flex', verified || name !== '');
 }
+
+function getAddressSummary(fullAddress) {
+    if (!fullAddress) return 'Location unavailable';
+    const parts = fullAddress.split(',').map(p => p.trim());
+    if (parts.length < 3) return fullAddress;
+    const withoutZipCountry = parts.slice(0, parts.length - 2);
+    return withoutZipCountry.slice(-3).join(', ');
+}
+
+function spaHasCoords(spaData) {
+    return Number.isFinite(Number(spaData?.lat)) && Number.isFinite(Number(spaData?.lng))
+        && spaData.lat !== null && spaData.lng !== null && spaData.lat !== '' && spaData.lng !== '';
+}
+
+// Google Maps URLs API: opens directions in the app on phones, the site elsewhere.
+function spaDirectionsUrl(spaData) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${spaData.lat},${spaData.lng}`)}`;
+}
+
+// Popup text through a text node: Leaflet treats a string popup as HTML, and
+// the spa name is typed by the business.
+function spaMapPopup(name) {
+    const el = document.createElement('span');
+    el.textContent = name || 'Spa';
+    return el;
+}
+
+function renderSpaAmenities(spaData) {
+    const container = document.getElementById('spaModalAmenities');
+    if (!container) return;
+
+    const amenities = Array.isArray(spaData.amenities) ? spaData.amenities.filter(Boolean) : [];
+    if (!amenities.length) {
+        container.innerHTML = `<p class="text-sm text-gray-500 dark:text-gray-400">No amenities listed yet.</p>`;
+        return;
+    }
+
+    // Custom amenities are free text from the spa, so the label is escaped.
+    container.innerHTML = `
+        <ul class="grid grid-cols-2 gap-2">
+            ${amenities.map(a => {
+                const [label, icon] = amenityMeta(a);
+                return `
+                    <li class="amenity-chip">
+                        <span class="amenity-chip-icon"><i class="fa-solid ${icon}" aria-hidden="true"></i></span>
+                        <span class="amenity-chip-label">${escapeHtml(label)}</span>
+                    </li>`;
+            }).join('')}
+        </ul>`;
+}
+
+function renderSpaMapPreview(spaData) {
+    const wrap  = document.getElementById('spaModalMapWrap');
+    const elMap = document.getElementById('spaModalMap');
+    const dir   = document.getElementById('spaModalDirections');
+
+    if (spaMap) { spaMap.remove(); spaMap = null; }
+
+    const hasCoords = spaHasCoords(spaData);
+    wrap?.classList.toggle('hidden', !hasCoords);
+    if (!hasCoords || !elMap) return;
+
+    if (dir) dir.href = spaDirectionsUrl(spaData);
+
+    // Wait for the sheet's open animation so Leaflet measures the real size.
+    setTimeout(() => {
+        if (spaModal.classList.contains('hidden') || selectedSpa !== spaData) return;
+        const latLng = [Number(spaData.lat), Number(spaData.lng)];
+        // Static preview: it lives inside a scrolling sheet, so dragging, wheel
+        // and tap zoom are off and the Expand button covers it.
+        spaMap = L.map(elMap, {
+            dragging: false,
+            touchZoom: false,
+            scrollWheelZoom: false,
+            doubleClickZoom: false,
+            boxZoom: false,
+            keyboard: false,
+            zoomControl: false,
+        }).setView(latLng, 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19, attribution: '&copy; OpenStreetMap'
+        }).addTo(spaMap);
+        L.marker(latLng).addTo(spaMap);
+        spaMap.invalidateSize();
+    }, 300);
+}
+
+// chat-widget.js "View branch" (Nov 15): open the spa window from data the
+// chat fetched, for a branch whose card may not be on the page.
+document.addEventListener('levictas:open-spa', (e) => {
+    if (e.detail) openSpaModal(e.detail);
+});
 
 function openSpaModal(spaData) {
     selectedSpa = spaData;
+    // chat-widget.js: which spa the Message button talks to.
+    document.dispatchEvent(new CustomEvent('levictas:spa-opened', { detail: spaData }));
+    if (spaModal.classList.contains('hidden')) spaReturnFocus = document.activeElement;
 
     document.getElementById('spaModalName').textContent    = spaData.name    ?? 'Spa';
+    document.getElementById('spaModalName').title          = spaData.name    ?? '';
     document.getElementById('spaModalTag').textContent     = spaData.tag     ?? 'Featured Spa';
     renderSpaOwner(spaData);
-    document.getElementById('spaModalDesc').textContent    = spaData.desc    ?? '';
-    document.getElementById('spaModalPhone').textContent   = spaData.phone   ?? 'No contact info';
-    document.getElementById('spaModalAddress').textContent = spaData.address ?? 'Address unavailable';
-    document.getElementById('spaModalPrice').textContent   = spaData.price_note
-    ? (spaData.has_promo ? `Starts at ₱${spaData.price_note} — ${spaData.promo_label} running` : `Starts at ₱${spaData.price_note}`)
-    : 'Prices vary per treatment';
+    document.getElementById('spaModalDesc').textContent    = spaData.desc    || 'This spa hasn\'t added a description yet.';
+    document.getElementById('spaModalPhone').textContent   = spaData.phone   || 'No contact info';
+    document.getElementById('spaModalAddress').textContent = spaData.address || 'Address unavailable';
+    document.getElementById('spaModalAddressSummary').textContent = getAddressSummary(spaData.address);
 
-    // Online reservation gate. The server sends can_book_online per spa;
-    // a missing flag counts as allowed so older payloads keep working.
-    const reserveBtn  = document.getElementById('openBookingModalBtn');
-    const noBookNote  = document.getElementById('spaModalNoBookingNote');
+    const priceText = spaData.price_note
+        ? (spaData.has_promo ? `Starts at ₱${spaData.price_note} — ${spaData.promo_label} running` : `Starts at ₱${spaData.price_note}`)
+        : 'Prices vary per treatment';
+    document.getElementById('spaModalPrice').textContent = priceText;
+    const footerPrice = document.getElementById('spaModalFooterPrice');
+    if (footerPrice) {
+        footerPrice.textContent = spaData.price_note ? `From ₱${spaData.price_note}` : 'Varies per treatment';
+        footerPrice.title = priceText;
+    }
+
+    // Online reservation gate. The server sends can_book_online per spa; a
+    // missing flag counts as allowed so older payloads keep working. One
+    // attribute drives the Reserve button, the Call button and the note (landing.css).
     const canBookOnline = spaData.can_book_online !== false;
-    reserveBtn?.classList.toggle('hidden', !canBookOnline);
-    noBookNote?.classList.toggle('hidden', canBookOnline);
+    spaModal.dataset.canBook = canBookOnline ? 'true' : 'false';
 
-    const hiringBlock = document.getElementById('spaModalHiring');
-    const hiringNote   = document.getElementById('spaModalHiringNote');
+    // "Call spa" stands in for Reserve in the phone footer when online booking
+    // is off, but only when there's a number to call.
+    const callBtn = document.getElementById('spaModalCallBtn');
+    if (callBtn) {
+        const tel = String(spaData.phone ?? '').replace(/[^\d+]/g, '');
+        const callable = tel.replace(/\D/g, '').length >= 7;
+        callBtn.href = callable ? `tel:${tel}` : '#';
+        callBtn.classList.toggle('hidden', !callable);
+        callBtn.classList.toggle('inline-flex', callable);
+    }
+
     const ratingBlock = document.getElementById('spaModalRating');
     const ratingValue = document.getElementById('spaModalRatingValue');
     const ratingCount = document.getElementById('spaModalRatingCount');
     if (ratingBlock && ratingValue && ratingCount) {
-        if (spaData.rating_avg) {
+        const hasRating = !!spaData.rating_avg;
+        if (hasRating) {
+            const n = Number(spaData.rating_count) || 0;
             ratingValue.textContent = spaData.rating_avg;
-            ratingCount.textContent = `(${spaData.rating_count})`;
-            ratingBlock.classList.remove('hidden');
-            ratingBlock.classList.add('flex');
-        } else {
-            ratingBlock.classList.add('hidden');
-            ratingBlock.classList.remove('flex');
+            ratingCount.textContent = `· ${n} ${n === 1 ? 'review' : 'reviews'}`;
+            ratingBlock.setAttribute('aria-label', `Rated ${spaData.rating_avg} out of 5 from ${n} ${n === 1 ? 'review' : 'reviews'}. See reviews`);
         }
+        ratingBlock.classList.toggle('hidden', !hasRating);
+        ratingBlock.classList.toggle('inline-flex', hasRating);
     }
+
+    const hiringBlock = document.getElementById('spaModalHiring');
+    const hiringNote  = document.getElementById('spaModalHiringNote');
     if (hiringBlock) {
-        if (spaData.is_hiring) {
-            hiringBlock.classList.remove('hidden');
-            if (hiringNote) hiringNote.textContent = spaData.hiring_note || 'This branch is currently accepting applications.';
-        } else {
-            hiringBlock.classList.add('hidden');
+        hiringBlock.classList.toggle('hidden', !spaData.is_hiring);
+        if (spaData.is_hiring && hiringNote) {
+            hiringNote.textContent = spaData.hiring_note || 'This branch is currently accepting applications.';
         }
+        renderSpaModalOpenings(spaData);
     }
 
-    function getAddressSummary(fullAddress) {
-        if (!fullAddress) return 'Location unavailable';
-        const parts = fullAddress.split(',').map(p => p.trim());
-        if (parts.length < 3) return fullAddress;
-        const withoutZipCountry = parts.slice(0, parts.length - 2);
-        return withoutZipCountry.slice(-3).join(', ');
-    }
-    document.getElementById('spaModalAddressSummary').textContent = getAddressSummary(spaData.address);
-
-    const amenitiesContainer = document.getElementById('spaModalAmenities');
-    if (amenitiesContainer) {
-        const amenities = spaData.amenities ?? [];
-        if (amenities.length) {
-            amenitiesContainer.innerHTML = `
-                <div class="grid grid-cols-2 gap-2">
-                    ${amenities.map(a => {
-                        const label = a.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-                        return `
-                            <div class="amenity-chip">
-                                <div class="amenity-chip-icon">
-                                    <i class="fa-solid fa-spa"></i>
-                                </div>
-                                <span class="amenity-chip-label">${label}</span>
-                            </div>`;
-                    }).join('')}
-                </div>`;
-        } else {
-            amenitiesContainer.innerHTML = `<p class="text-sm italic text-gray-400 dark:text-gray-500">No amenities listed yet.</p>`;
-        }
-    }
+    renderSpaAmenities(spaData);
 
     photos = normalizeSpaPhotos(spaData.photos);
     renderSpaPhotoGrid(photos, spaData.name ?? 'Spa');
 
+    const body = document.getElementById('spaBody');
+    if (body) body.scrollTop = 0;
+
     spaModal.classList.remove('hidden');
     document.body.classList.add('overflow-hidden');
+    requestAnimationFrame(() => document.getElementById('spaModalName')?.focus());
 
-    const elMap = document.getElementById('spaModalMap');
-    if (spaMap) { spaMap.remove(); spaMap = null; }
-    if (elMap && spaData.lat && spaData.lng) {
-        setTimeout(() => {
-            spaMap = L.map(elMap).setView([spaData.lat, spaData.lng], 15);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                maxZoom: 19, attribution: '&copy; OpenStreetMap'
-            }).addTo(spaMap);
-            L.marker([spaData.lat, spaData.lng])
-                .addTo(spaMap).bindPopup(spaData.name).openPopup();
-            spaMap.invalidateSize();
-        }, 300);
-    }
+    renderSpaMapPreview(spaData);
     photoIndex = 0;
 }
 
@@ -282,7 +336,7 @@ function openReviewsModal(spaId, branchId, spaName) {
 function closeReviewsModal() {
     const modal = document.getElementById('reviewsModal');
     if (modal) modal.classList.add('hidden');
-    document.body.classList.remove('overflow-hidden');
+    releaseBodyUnlessSpaOpen();
 }
 
 function renderReviewFilterTabs() {
@@ -390,10 +444,97 @@ function openReviewPhoto(url) {
 }
 
 function closeSpaModal() {
+    closeSpaMapFull(false);
     closeLightbox();
     spaModal.classList.add('hidden');
     document.body.classList.remove('overflow-hidden');
+    if (spaMap) { spaMap.remove(); spaMap = null; }
+    if (spaReturnFocus && document.contains(spaReturnFocus)) spaReturnFocus.focus();
+    spaReturnFocus = null;
 }
+
+function isSpaModalOpen() {
+    return !!spaModal && !spaModal.classList.contains('hidden');
+}
+
+// Overlays that open on top of the spa modal (reviews, booking, job
+// application) keep the page locked while it is still open underneath.
+function releaseBodyUnlessSpaOpen() {
+    if (!isSpaModalOpen()) document.body.classList.remove('overflow-hidden');
+}
+
+// Tab stays inside whichever spa layer is on top. Leaflet's own controls are
+// skipped, same as the profile modal's trap.
+function trapTab(e, container) {
+    if (e.key !== 'Tab' || !container) return;
+    const focusable = [...container.querySelectorAll(
+        'a[href]:not([href="#"]), button:not([disabled]), [tabindex="0"]'
+    )].filter(el => el.offsetParent !== null && !el.closest('.leaflet-control-container'));
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last  = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !container.contains(document.activeElement))) {
+        e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault(); first.focus();
+    }
+}
+
+spaModal?.addEventListener('keydown', (e) => {
+    if (isLightboxOpen() || isSpaMapFullOpen()) return; // they trap their own Tab
+    trapTab(e, document.getElementById('spaPanel'));
+});
+
+// =====================================================
+// SPA MODAL: FULLSCREEN MAP
+// =====================================================
+const spaMapFullEl     = document.getElementById('spaMapFull');
+let spaFullMap         = null;
+let spaMapFullReturnFocus = null;
+
+function isSpaMapFullOpen() {
+    return !!spaMapFullEl && !spaMapFullEl.classList.contains('hidden');
+}
+
+function openSpaMapFull() {
+    if (!spaMapFullEl || !selectedSpa || !spaHasCoords(selectedSpa)) return;
+
+    spaMapFullReturnFocus = document.activeElement;
+    document.getElementById('spaMapFullTitle').textContent   = selectedSpa.name ?? 'Map';
+    document.getElementById('spaMapFullAddress').textContent = selectedSpa.address ?? '';
+    document.getElementById('spaMapFullDirections').href     = spaDirectionsUrl(selectedSpa);
+
+    spaMapFullEl.classList.remove('hidden');
+    requestAnimationFrame(() => document.getElementById('spaMapFullTitle')?.focus());
+
+    // Built after the overlay is visible, so Leaflet measures the full size.
+    // Body scroll is already locked by the spa modal underneath.
+    requestAnimationFrame(() => {
+        if (spaFullMap) { spaFullMap.remove(); spaFullMap = null; }
+        const latLng = [Number(selectedSpa.lat), Number(selectedSpa.lng)];
+        spaFullMap = L.map('spaMapFullCanvas').setView(latLng, 16);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19, attribution: '&copy; OpenStreetMap'
+        }).addTo(spaFullMap);
+        L.marker(latLng).addTo(spaFullMap).bindPopup(spaMapPopup(selectedSpa.name)).openPopup();
+        spaFullMap.invalidateSize();
+    });
+}
+
+function closeSpaMapFull(restoreFocus = true) {
+    if (!isSpaMapFullOpen()) return;
+    spaMapFullEl.classList.add('hidden');
+    if (spaFullMap) { spaFullMap.remove(); spaFullMap = null; }
+    if (restoreFocus && spaMapFullReturnFocus && document.contains(spaMapFullReturnFocus)) {
+        spaMapFullReturnFocus.focus();
+    }
+    spaMapFullReturnFocus = null;
+}
+
+document.getElementById('spaModalMapExpand')?.addEventListener('click', openSpaMapFull);
+document.getElementById('spaMapFullClose')?.addEventListener('click', () => closeSpaMapFull());
+spaMapFullEl?.addEventListener('keydown', (e) => trapTab(e, spaMapFullEl));
+window.addEventListener('resize', () => spaFullMap?.invalidateSize());
 
 // =====================================================
 // RATING PHOTOS (spa section)
@@ -872,6 +1013,18 @@ function spaHiringBadge(spa) {
         </span>`;
 }
 
+// Branch tag on a card's photo (card Option A, Nov 15). Same markup as
+// resources/views/partials/spa-card-branch-tag.blade.php; branch_tag is null
+// for spas with one public branch.
+function spaBranchTag(spa) {
+    if (!spa.branch_tag) return '';
+    return `
+                <div class="absolute bottom-3 left-3 flex items-center gap-1.5 max-w-[calc(100%-1.5rem)] px-3 py-1.5 rounded-full bg-white/95 text-[#3C2F23] text-[13px] font-bold leading-none shadow-md ring-1 ring-black/5">
+                    <i class="fa-solid fa-location-dot text-[11px] text-[#8B7355]" aria-hidden="true"></i>
+                    <span class="truncate">${escapeHtml(spa.branch_tag)}</span>
+                </div>`;
+}
+
 function buildUnifiedCard(spa) {
     const thumb = spaCardThumb(spa);
     const addr  = spaAddressSummary(spa.address);
@@ -888,6 +1041,7 @@ function buildUnifiedCard(spa) {
             <div class="relative overflow-hidden">
                 <img src="${thumb}" class="h-56 w-full object-cover transition duration-500 group-hover:scale-[1.04]" alt="${escapeHtml(spa.name)}">
                 <div class="absolute inset-0 bg-gradient-to-t from-black/40 via-black/0 to-transparent"></div>
+                ${spaBranchTag(spa)}
                 <div class="absolute top-3 left-3 flex items-center gap-1 px-2.5 py-1 rounded-full ${badgeClass} text-[11px] font-semibold backdrop-blur-sm">
                     <i class="fa-solid ${badgeIcon} text-[10px]"></i>
                     ${badgeText}
@@ -1019,7 +1173,8 @@ spaSearchForm?.addEventListener('submit', function (e) {
 // BOOKING MODAL
 // =====================================================
 const bookingModal         = document.getElementById('bookingModal');
-const openBookingBtn       = document.getElementById('openBookingModalBtn');
+// Reserve buttons (the spa modal's footer bar); a list so more can be added.
+const openBookingBtns      = document.querySelectorAll('[data-open-booking-modal]');
 const closeBookingBtns     = document.querySelectorAll('[data-close-booking-modal]');
 const bookingSpaMeta       = document.getElementById('bookingSpaMeta');
 const bookingSpaIdInput    = document.getElementById('bookingSpaIdInput');
@@ -1075,6 +1230,23 @@ function openTermsModal() {
 
 function closeTermsModal() {
     document.getElementById('termsModal').classList.add('hidden');
+}
+
+// "I Understand": the only way to unlock the booking's terms checkbox, so the
+// customer has to open the terms first. It doesn't tick the box for them.
+function acceptTermsModal() {
+    closeTermsModal();
+    setTermsUnlocked(true);
+    document.getElementById('bookingTermsCheckbox')?.focus();
+}
+
+function setTermsUnlocked(unlocked) {
+    const box = document.getElementById('bookingTermsCheckbox');
+    if (box) {
+        box.disabled = !unlocked;
+        if (!unlocked) box.checked = false;
+    }
+    document.getElementById('bookingTermsHint')?.classList.toggle('hidden', unlocked);
 }
 
 // ── Step navigation ─────────────────────────────────────────────────────────
@@ -1465,7 +1637,9 @@ const SLOT_REASON_LABELS = {
     no_verified_therapist: 'Home service needs a verified therapist, and none is free at this time. Try another time, or choose In-Branch.',
     past_closing: 'This service would end after closing.',
     past: 'This time has already passed today.',
+    too_soon: 'Online bookings need at least 30 minutes\' notice. Call the spa for anything sooner.',
     already_booked: 'You already have an appointment at this time.',
+    no_therapist_on_shift: 'No therapist is working at this time. Try another time or day.',
 };
 
 // Short status shown on each unavailable time row.
@@ -1474,7 +1648,9 @@ const SLOT_NOTE_LABELS = {
     no_verified_therapist: 'No home-service therapist',
     past_closing: 'Too close to closing',
     past: 'Passed',
+    too_soon: 'Too soon',
     already_booked: 'Your appointment',
+    no_therapist_on_shift: 'No therapist working',
 };
 
 function selectSlot(time, btn) {
@@ -1555,7 +1731,10 @@ async function loadAvailableSlots() {
                 slotBtn.addEventListener('click', () => selectSlot(slot.time, slotBtn));
             } else {
                 slotBtn.disabled = true;
-                slotBtn.title = SLOT_REASON_LABELS[slot.reason] || 'Unavailable';
+                // too_soon names the server's notice window (config, Phase 3 D7).
+                slotBtn.title = slot.reason === 'too_soon' && data.min_notice_minutes
+                    ? `Online bookings need at least ${data.min_notice_minutes} minutes' notice. Call the spa for anything sooner.`
+                    : (SLOT_REASON_LABELS[slot.reason] || 'Unavailable');
                 if (slot.reason === 'past_closing') slotBtn.classList.add('is-past-closing');
             }
 
@@ -1748,6 +1927,41 @@ function buildBookingRecap() {
         document.getElementById('recapTotalPrice').textContent = price ? formatPeso(price) : '—';
     recapPrice = price;
     updatePaymentRecap();
+    updateRecapCancelNote(dateVal, timeVal);
+}
+
+// Customer cancellation (Nov 2026), said before paying. Mirrors
+// CustomerCancellation on the server: free until 24 hours after payment or
+// 3 hours before the start, whichever is first, once per 30 days. Payment
+// happens after this step, so the real window can end a few minutes later.
+function updateRecapCancelNote(dateVal, timeVal) {
+    const note = document.getElementById('recapCancelNote');
+    const text = document.getElementById('recapCancelNoteText');
+    if (!note || !text) return;
+
+    const start = (dateVal && timeVal) ? new Date(`${dateVal}T${timeVal.slice(0, 5)}:00`) : null;
+    note.classList.toggle('hidden', !start);
+    if (!start) return;
+
+    const now       = Date.now();
+    const freeUntil = Math.min(now + 24 * 3600e3, start.getTime() - 3 * 3600e3);
+    const againOn   = note.dataset.freeAgainOn ? new Date(note.dataset.freeAgainOn) : null;
+
+    if (freeUntil <= now) {
+        text.textContent = "This appointment is less than 3 hours away, so it can't be cancelled for free. If you cancel, the 20% reservation fee is kept.";
+    } else if (againOn && againOn.getTime() > now) {
+        text.textContent = `You've used your free cancellation. It's available again on ${formatCancelDate(againOn)}. If you cancel this booking, the 20% reservation fee is kept.`;
+    } else {
+        text.textContent = `Free cancellation until about ${formatCancelDateTime(new Date(freeUntil))}. After that, cancelling keeps the 20% reservation fee.`;
+    }
+}
+
+function formatCancelDate(d) {
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatCancelDateTime(d) {
+    return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
 }
 
 // Price shown in the recap, kept so the amounts can be redrawn when the
@@ -1818,8 +2032,8 @@ function clearBookingSelections() {
     }
     if (addressWrapper) addressWrapper.classList.add('hidden');
     if (bookingCustomerPhone) bookingCustomerPhone.value = bookingCustomerPhone.dataset.defaultPhone || '';
-    const termsCheckbox = document.getElementById('bookingTermsCheckbox');
-    if (termsCheckbox) termsCheckbox.checked = false;
+    // Every new booking reads the terms again.
+    setTermsUnlocked(false);
 
     const timeError = document.getElementById('bookingTimeError');
     const treatmentError = document.getElementById('bookingTreatmentError');
@@ -1829,13 +2043,114 @@ function clearBookingSelections() {
     if (submitBtn) submitBtn.disabled = false;
 }
 
-function openApplicationModal(spaId, branchId, spaName) {
+// ── Job openings (staff scheduling & hiring Phase 5) ────────────────────────
+// GET /apply/{branch}/openings → { openings: [{ id, title, role_label, openings,
+// employment_type, description, requirements, pay, deadline, schedule: [{ day, label, rest }] }] }
+let applicationOpenings = [];
+
+async function fetchBranchOpenings(branchId) {
+    const res = await fetch(`/apply/${encodeURIComponent(branchId)}/openings`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return Array.isArray(data.openings) ? data.openings : [];
+}
+
+function openingMetaText(o) {
+    const parts = [o.role_label, o.employment_type];
+    if (o.openings > 1) parts.push(`${o.openings} openings`);
+    if (o.pay) parts.push(o.pay);
+    if (o.deadline) parts.push(`Apply by ${o.deadline}`);
+    return parts.filter(Boolean).join(' · ');
+}
+
+function renderApplicationPosting() {
+    const select  = document.getElementById('applicationPosting');
+    const details = document.getElementById('applicationPostingDetails');
+    if (!select || !details) return;
+
+    const o = applicationOpenings.find(x => String(x.id) === select.value);
+    details.classList.toggle('hidden', !o);
+    details.querySelectorAll('input[name="schedule_fit"]').forEach(r => { r.required = !!o; });
+    if (!o) return;
+
+    document.getElementById('applicationPostingMeta').textContent = openingMetaText(o);
+    const desc = document.getElementById('applicationPostingDesc');
+    const text = [o.description, o.requirements ? `Requirements: ${o.requirements}` : ''].filter(Boolean).join('\n\n');
+    desc.textContent = text;
+    desc.classList.toggle('hidden', !text);
+    document.getElementById('applicationPostingSchedule').innerHTML = (o.schedule || []).map(l =>
+        `<li class="flex justify-between gap-3"><span class="font-medium">${escapeHtml(l.day)}</span><span class="${l.rest ? 'text-gray-400' : ''}">${escapeHtml(l.label)}</span></li>`
+    ).join('');
+}
+
+async function loadApplicationOpenings(branchId, postingId) {
+    const select = document.getElementById('applicationPosting');
+    if (!select) return;
+    applicationOpenings = [];
+    select.innerHTML = '<option value="">Loading openings…</option>';
+    select.disabled = true;
+
+    try {
+        applicationOpenings = await fetchBranchOpenings(branchId);
+    } catch (err) {
+        console.warn('Could not load job openings:', err);
+    }
+
+    if (!applicationOpenings.length) {
+        select.innerHTML = '<option value="">No open positions right now</option>';
+        renderApplicationPosting();
+        return;
+    }
+
+    select.innerHTML = '<option value="">Select a job opening</option>' + applicationOpenings.map(o =>
+        `<option value="${escapeHtml(String(o.id))}">${escapeHtml(o.title)}</option>`).join('');
+    select.disabled = false;
+
+    const preselect = postingId ?? (applicationOpenings.length === 1 ? applicationOpenings[0].id : null);
+    if (preselect != null) select.value = String(preselect);
+    renderApplicationPosting();
+}
+
+/** Fill the spa modal's "We're Hiring" list with Apply buttons. */
+async function renderSpaModalOpenings(spaData) {
+    const list = document.getElementById('spaModalOpenings');
+    if (!list) return;
+    list.innerHTML = '';
+    if (!spaData?.is_hiring || !spaData.branch_id) return;
+
+    let openings = [];
+    try {
+        openings = await fetchBranchOpenings(spaData.branch_id);
+    } catch (err) {
+        console.warn('Could not load job openings:', err);
+        return;
+    }
+
+    list.innerHTML = openings.map(o => `
+        <li class="spa-opening">
+            <div class="min-w-0">
+                <p class="spa-opening-title">${escapeHtml(o.title)}</p>
+                <p class="spa-opening-meta">${escapeHtml(openingMetaText(o))}</p>
+            </div>
+            <button type="button" data-posting-id="${escapeHtml(String(o.id))}"
+                class="spa-modal-apply-btn inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl booking-btn shadow-sm">
+                <i class="fa-solid fa-paper-plane text-[10px]" aria-hidden="true"></i> Apply
+            </button>
+        </li>`).join('');
+
+    list.querySelectorAll('.spa-modal-apply-btn').forEach(btn => {
+        btn.addEventListener('click', () => openApplicationModal(spaData.id, spaData.branch_id, spaData.name, Number(btn.dataset.postingId)));
+    });
+}
+
+function openApplicationModal(spaId, branchId, spaName, postingId = null) {
     const modal = document.getElementById('applicationModal');
     const form  = document.getElementById('applicationForm');
     if (!modal || !form) return;
 
     form.reset();
     form.action = `/apply/${branchId}`;
+    loadApplicationOpenings(branchId, postingId);
 
     document.getElementById('applicationSpaId').value    = spaId;
     document.getElementById('applicationBranchId').value = branchId;
@@ -1856,7 +2171,7 @@ function closeApplicationModal() {
     const modal = document.getElementById('applicationModal');
     if (!modal) return;
     modal.classList.add('hidden');
-    document.body.classList.remove('overflow-hidden');
+    releaseBodyUnlessSpaOpen();
 }
 
 // =====================================================
@@ -1866,6 +2181,8 @@ function closeApplicationModal() {
 function setupApplicationForm() {
     const form = document.getElementById('applicationForm');
     if (!form) return;
+
+    document.getElementById('applicationPosting')?.addEventListener('change', renderApplicationPosting);
 
     form.addEventListener('submit', async function(e) {
         e.preventDefault();
@@ -1883,11 +2200,21 @@ function setupApplicationForm() {
         const email = this.querySelector('input[name="email"]')?.value.trim();
         const phone = this.querySelector('input[name="phone"]')?.value.trim();
         const address = this.querySelector('input[name="address"]')?.value.trim();
-        const position = this.querySelector('select[name="position_applied"]')?.value;
+        const posting = this.querySelector('select[name="job_posting_id"]')?.value;
         const resume = this.querySelector('input[name="resume"]')?.files[0];
 
-        if (!fullName || !email || !phone || !address || !position) {
+        if (!posting) {
+            showSpaToast('Please pick the job opening you are applying for.', 'error');
+            return;
+        }
+
+        if (!fullName || !email || !phone || !address) {
             showSpaToast('Please fill in all required fields.', 'error');
+            return;
+        }
+
+        if (!this.querySelector('input[name="schedule_fit"]:checked')) {
+            showSpaToast('Please tell us if you can work this schedule.', 'error');
             return;
         }
 
@@ -1900,6 +2227,12 @@ function setupApplicationForm() {
         // Validate email
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
             showSpaToast('Please enter a valid email address.', 'error');
+            return;
+        }
+
+        // Consent to the privacy notice (landing footer Phase 2, Q5-A)
+        if (!this.querySelector('input[name="privacy_consent"]')?.checked) {
+            showSpaToast('Please read the privacy notice and tick the consent box to apply.', 'error');
             return;
         }
 
@@ -1961,6 +2294,7 @@ function setupApplicationForm() {
 
             // Reset form
             this.reset();
+            renderApplicationPosting();
             hideResumeUploadStatus();
 
         } catch (err) {
@@ -2096,16 +2430,16 @@ document.addEventListener('DOMContentLoaded', function() {
 function closeBookingModal() {
     if (!bookingModal) return;
     bookingModal.classList.add('hidden');
-    document.body.classList.remove('overflow-hidden');
+    releaseBodyUnlessSpaOpen();
 }
 
-openBookingBtn?.addEventListener('click', () => {
+openBookingBtns.forEach(btn => btn.addEventListener('click', () => {
     try {
         openBookingModal();
     } catch (e) {
         console.error('openBookingModal failed to open:', e);
     }
-});
+}));
 closeBookingBtns.forEach(btn => btn.addEventListener('click', closeBookingModal));
 
 serviceListContainer?.addEventListener('change', function (e) {
@@ -2155,7 +2489,12 @@ bookingForm?.addEventListener('submit', async function (e) {
         return;
     }
 
-    if (!document.getElementById('bookingTermsCheckbox')?.checked) {
+    const termsBox = document.getElementById('bookingTermsCheckbox');
+    if (termsBox?.disabled) {
+        showSpaToast('Please open and read the terms and conditions first.', 'error');
+        return;
+    }
+    if (!termsBox?.checked) {
         showSpaToast('Please agree to the terms and conditions.', 'error');
         return;
     }
@@ -2252,20 +2591,31 @@ function isBookingHappeningNow(b) {
 }
 
 /*
-  What the customer sees for a status. 'pending' and 'ongoing' are set by the
-  clock once the start time passes, so both read "In progress". An active
-  booking whose end time has passed is waiting for the status job to run, so
-  it reads "Ended" rather than claiming to be confirmed.
+  What the customer sees for a status. 'pending' (start time passed, set by
+  the clock, staff haven't pressed Start) reads "Waiting to start"; only
+  'ongoing' (started by staff) reads "In progress" (attendance-aware booking
+  Phase 3, D5 / Q1 B: true whoever is late, customer or spa). An
+  active booking whose end time has passed is waiting for the spa to check it
+  out (staff checkout is the only thing that completes a booking), so it
+  reads "Ended" rather than claiming to be confirmed or completed.
 */
 function customerStatus(b) {
     const s = b.status;
     if (ACTIVE_BOOKING_STATUSES.includes(s) && isBookingPastNow(b)) return { key: 'ended',     label: 'Ended' };
     if (s === 'reserved')                          return { key: 'confirmed', label: 'Confirmed' };
-    if (s === 'pending' || s === 'ongoing')        return { key: 'progress',  label: 'In progress' };
+    if (s === 'pending')                           return { key: 'waiting',   label: 'Waiting to start' };
+    if (s === 'ongoing')                           return { key: 'progress',  label: 'In progress' };
     if (s === 'completed')                         return { key: 'completed', label: 'Completed' };
     if (s === 'cancelled')                         return { key: 'cancelled', label: 'Cancelled' };
     if (s === 'no_show')                           return { key: 'missed',    label: 'Missed' };
     return { key: 'ended', label: s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : '' };
+}
+
+// A reschedule request still waiting for review. The server's reschedule_pending
+// is false once the original start has passed (lifecycle Phase 3); older
+// payloads without it fall back to the raw status.
+function rescheduleWaiting(b) {
+    return b.reschedule_pending ?? (b.reschedule_status === 'pending');
 }
 
 function customerStatusPill(b) {
@@ -2465,7 +2815,7 @@ function renderAppointmentRow(b, i, tab, mapName = '_appointmentMap') {
     } else if (tab === 'upcoming') {
         chips.push(`<span class="apt-chip"><i class="fa-solid fa-user" aria-hidden="true"></i>Therapist not assigned yet</span>`);
     }
-    if (b.reschedule_status === 'pending') {
+    if (rescheduleWaiting(b)) {
         chips.push(`<span class="apt-chip apt-chip--warn"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>Reschedule requested</span>`);
     }
 
@@ -2530,22 +2880,6 @@ function renderTab(tab) {
             </section>`;
     }).join('');
 }
-
-// =====================================================
-// BUSINESS INFO MODAL
-// =====================================================
-function openBusinessInfo() {
-    document.getElementById('businessInfoModal')?.classList.remove('hidden');
-    document.body.classList.add('overflow-hidden');
-}
-
-function closeBusinessInfo() {
-    document.getElementById('businessInfoModal')?.classList.add('hidden');
-    document.body.classList.remove('overflow-hidden');
-}
-
-window.openBusinessInfo  = openBusinessInfo;
-window.closeBusinessInfo = closeBusinessInfo;
 
 // Helper function to escape HTML to prevent XSS
 function escapeHtml(str) {
@@ -2895,9 +3229,22 @@ function renderDetailReschedule(booking) {
             text: 'text-sm text-red-800 dark:text-red-200',
             msg:  'Your last reschedule request was declined. Your original schedule still stands.',
         },
+        // Booking lifecycle fix, Phase 3 (D5): nobody reviewed it before the
+        // original start time. Not a decline, so not red.
+        expired: {
+            box:  'flex items-start gap-3 p-3 rounded-2xl ring-1 bg-gray-50 ring-gray-200 dark:bg-gray-800 dark:ring-gray-700',
+            icon: 'mt-0.5 fa-solid fa-hourglass-end text-gray-500 dark:text-gray-400',
+            text: 'text-sm text-gray-700 dark:text-gray-300',
+            msg:  "Your reschedule request wasn't reviewed before your appointment, so your original schedule stands.",
+        },
     };
 
-    const notice = notices[booking.reschedule_status] || null;
+    // A pending request past its deadline counts as expired even before the
+    // server job marks it (reschedule_pending is false then).
+    const shownStatus = booking.reschedule_status === 'pending' && !rescheduleWaiting(booking)
+        ? 'expired'
+        : booking.reschedule_status;
+    const notice = notices[shownStatus] || null;
     if (notice) {
         wrap.className   = notice.box;
         icon.className   = notice.icon;
@@ -2909,11 +3256,15 @@ function renderDetailReschedule(booking) {
 
     const active      = ['reserved', 'pending', 'ongoing'].includes(booking.status);
     const canAsk      = bookingCanReschedule(booking);
-    const waiting     = booking.reschedule_status === 'pending';
+    const waiting     = rescheduleWaiting(booking);
     const showButton  = canAsk && !waiting;
 
+    const showCancel  = bookingCanCancel(booking);
+
     bdShow(btn, showButton, 'inline-flex');
-    bdShow(document.getElementById('bdFooter'), showButton);
+    bdShow(document.getElementById('openCancelBtn'), showCancel, 'inline-flex');
+    bdShow(document.getElementById('bdFooter'), showButton || showCancel);
+    renderDetailCancel(booking);
 
     // Started (or past its start) but not finished: tell them how to change it.
     bdShow(closed, active && !canAsk && !waiting);
@@ -2988,34 +3339,41 @@ function renderDetailTherapist(booking) {
     bdShow(call, !!booking.branch_phone, 'inline-flex');
 }
 
-// Switches the panel between the details view and the reschedule form.
+// Switches the panel between its three views: details, the reschedule form
+// and the cancel confirmation (customer cancellation, Nov 2026).
 function bdShowView(view, moveFocus = true) {
-    const form = view === 'reschedule';
+    const form    = view === 'reschedule';
+    const cancel  = view === 'cancel';
+    const details = !form && !cancel;
 
-    bdShow(document.getElementById('bdDetailsView'), !form);
+    bdShow(document.getElementById('bdDetailsView'), details);
     bdShow(document.getElementById('bdRescheduleView'), form);
-    bdShow(document.getElementById('bdBackBtn'), form, 'flex');
-    bdShow(document.getElementById('detailStatus'), !form);
-    document.getElementById('bdTitle').textContent = form ? 'Request reschedule' : 'Booking details';
+    bdShow(document.getElementById('bdCancelView'), cancel);
+    bdShow(document.getElementById('bdBackBtn'), !details, 'flex');
+    bdShow(document.getElementById('detailStatus'), details);
+    document.getElementById('bdTitle').textContent =
+        form ? 'Request reschedule' : cancel ? 'Cancel booking' : 'Booking details';
 
-    bdShow(document.getElementById('openRescheduleBtn'), !form && bookingCanReschedule(selectedBooking || {})
-        && selectedBooking?.reschedule_status !== 'pending', 'inline-flex');
+    bdShow(document.getElementById('bdDetailActions'), details, 'flex');
+    bdShow(document.getElementById('bdCancelActions'), cancel, 'flex');
     bdShow(document.getElementById('rescheduleSubmitBtn'), form, 'inline-flex');
-    if (form) bdShow(document.getElementById('bdFooter'), true);
+    if (!details) bdShow(document.getElementById('bdFooter'), true);
     else if (selectedBooking) renderDetailReschedule(selectedBooking);
 
     document.getElementById('bdBody').scrollTop = 0;
     if (moveFocus) {
+        const visible = (id) => document.getElementById(id)?.offsetParent ? document.getElementById(id) : null;
         requestAnimationFrame(() => (form
             ? document.getElementById('rescheduleDate')
-            : document.getElementById('openRescheduleBtn')?.offsetParent
-                ? document.getElementById('openRescheduleBtn')
-                : document.getElementById('bdTitle'))?.focus());
+            : cancel
+                ? document.getElementById('bdTitle')
+                : visible('openRescheduleBtn') || visible('openCancelBtn') || document.getElementById('bdTitle'))?.focus());
     }
 }
 
 function bdIsFormView() {
-    return !document.getElementById('bdRescheduleView').classList.contains('hidden');
+    return !document.getElementById('bdRescheduleView').classList.contains('hidden')
+        || !document.getElementById('bdCancelView').classList.contains('hidden');
 }
 
 // Backdrop: closes the details view, but never discards a half-typed form.
@@ -3277,6 +3635,174 @@ async function submitRescheduleRequest() {
 }
 
 // =====================================================
+// CANCEL BOOKING (customer cancellation, Nov 2026)
+// A third view inside the booking details panel. The rule and the amounts
+// come from the server (booking.cancel, CustomerCancellation); this file only
+// shows them. The server checks everything again on submit.
+// =====================================================
+let _bdCancelBookingId = null;   // keeps a typed reason if the customer goes back and forth
+
+function bookingCanCancel(b) {
+    const start = bookingStartDate(b || {});
+    return !!(b && b.cancel && b.cancel.can_cancel) && b.status === 'reserved'
+        && !!start && start.getTime() > Date.now();
+}
+
+// Why it isn't free, as a sentence (null when it is free).
+function cancelNotFreeReason(q) {
+    switch (q.reason) {
+        case 'window_closed': return 'Your free cancellation window has ended.';
+        case 'free_used':     return "You've already used your free cancellation in the last 30 days.";
+        case 'no_window':     return 'This booking was made less than 3 hours before the appointment.';
+        default:              return null;
+    }
+}
+
+function renderDetailCancel(booking) {
+    const note     = document.getElementById('detailCancelNote');
+    const noteIcon = document.getElementById('detailCancelNoteIcon');
+    const noteText = document.getElementById('detailCancelNoteText');
+    const q        = booking.cancel || {};
+
+    // While a cancel is possible: always say what it would cost.
+    if (bookingCanCancel(booking)) {
+        const fee = formatPeso(q.kept || 0);
+        if (q.free) {
+            noteIcon.className   = 'mt-0.5 fa-solid fa-circle-check text-emerald-700 dark:text-emerald-300';
+            noteText.textContent = `Free cancellation until ${formatCancelDateTime(new Date(q.free_until))}. You'd get back everything you paid.`;
+        } else {
+            noteIcon.className = 'mt-0.5 fa-solid fa-circle-info text-[#8B7355] dark:text-[#C4A97D]';
+            const lead = {
+                free_used:     `You've used your free cancellation. It's available again on ${q.free_again_on ? formatCancelDate(new Date(q.free_again_on)) : 'a later date'}.`,
+                window_closed: `Free cancellation ended ${q.free_until ? formatCancelDateTime(new Date(q.free_until)) : 'earlier'}.`,
+                no_window:     "This booking can't be cancelled for free; it was made less than 3 hours before the appointment.",
+            }[q.reason] || '';
+            const cost = q.refund > 0
+                ? `Cancelling now keeps the ${fee} reservation fee and refunds ${formatPeso(q.refund)}.`
+                : `Cancelling now keeps the ${fee} reservation fee.`;
+            noteText.textContent = `${lead} ${cost}`;
+        }
+    }
+    bdShow(note, bookingCanCancel(booking), 'flex');
+
+    // After a cancel: who did it, and where the money stands.
+    const box = document.getElementById('detailCancelled');
+    const c   = booking.cancelled || null;
+    bdShow(box, !!c);
+    if (!c) return;
+
+    document.getElementById('detailCancelledTitle').textContent =
+        c.by === 'customer' ? `You cancelled this booking${c.on ? ` on ${c.on}` : ''}.`
+        : c.by === 'staff'  ? 'The spa cancelled this booking.'
+        : c.by === 'no_show' ? "You didn't arrive for this appointment, so it was marked as a no-show."
+        : 'This booking was cancelled.';
+
+    const refundRow  = document.getElementById('detailCancelledRefund');
+    const refundIcon = document.getElementById('detailCancelledRefundIcon');
+    const refundText = document.getElementById('detailCancelledRefundText');
+    if (c.refund_amount) {
+        const sent = c.refund_status === 'sent';
+        refundRow.className  = `flex items-start gap-2 text-sm ${sent ? 'text-emerald-800 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}`;
+        refundIcon.className = `mt-0.5 fa-solid ${sent ? 'fa-circle-check' : 'fa-clock'}`;
+        refundText.textContent = sent
+            ? `Refund of ${formatPeso(c.refund_amount)} sent${c.refund_sent_on ? ` on ${c.refund_sent_on}` : ''}.`
+            : `Refund of ${formatPeso(c.refund_amount)} is being processed. Levictas will send it back to you.`;
+    } else {
+        refundRow.className = 'hidden';
+    }
+
+    const kept = document.getElementById('detailCancelledKept');
+    kept.textContent = c.kept > 0 ? `The ${formatPeso(c.kept)} reservation fee was kept.` : '';
+    bdShow(kept, c.kept > 0);
+}
+
+function openCancelView() {
+    if (!selectedBooking || !bookingCanCancel(selectedBooking)) return;
+    const b = selectedBooking;
+    const q = b.cancel;
+
+    document.getElementById('cancelBookingSummary').textContent =
+        `${b.treatment} · ${b.date} at ${formatTime(b.start_time)}`;
+
+    const why = cancelNotFreeReason(q);
+    document.getElementById('cancelExplain').textContent = q.free
+        ? "You're within your free cancellation window, so you'll get back everything you paid. Free cancellation can be used once every 30 days."
+        : q.refund > 0
+            ? `${why} The reservation fee is kept and the rest of what you paid is refunded.`
+            : `${why} The reservation fee you paid is kept, so nothing is refunded.`;
+
+    document.getElementById('cancelPaid').textContent   = formatPeso(q.paid);
+    document.getElementById('cancelKept').textContent   = formatPeso(q.kept);
+    document.getElementById('cancelRefund').textContent = formatPeso(q.refund);
+    bdShow(document.getElementById('cancelKeptRow'), q.kept > 0, 'flex');
+    bdShow(document.getElementById('cancelRefundHow'), q.refund > 0);
+
+    if (_bdCancelBookingId !== b.id) {
+        _bdCancelBookingId = b.id;
+        document.getElementById('cancelReason').value = '';
+    }
+    document.getElementById('cancelError').classList.add('hidden');
+    document.getElementById('cancelSubmitBtn').disabled = false;
+
+    bdShowView('cancel');
+}
+
+function closeCancelView() {
+    bdShowView('details');
+}
+
+async function submitCancelBooking() {
+    if (!selectedBooking) return;
+
+    const btn       = document.getElementById('cancelSubmitBtn');
+    const errorEl   = document.getElementById('cancelError');
+    const errorText = document.getElementById('cancelErrorText');
+    const reason    = document.getElementById('cancelReason').value.trim();
+
+    errorEl.classList.add('hidden');
+    btn.disabled  = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> <span>Cancelling…</span>';
+
+    try {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+        const response  = await fetch(`/appointments/${selectedBooking.id}/cancel`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': csrfToken ?? '',
+            },
+            body: JSON.stringify({ reason: reason || null }),
+        });
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            errorText.textContent = data.message ?? 'Something went wrong. Please try again.';
+            errorEl.classList.remove('hidden');
+            return;
+        }
+
+        // The booking form's note should know the free cancellation is used.
+        const note = document.getElementById('recapCancelNote');
+        if (note) note.dataset.freeAgainOn = data.free_again_on || '';
+
+        _bdCancelBookingId = null;
+        closeBookingDetailsModal();
+        showSpaToast(data.message || 'Booking cancelled.', 'success');
+
+        loadAppointments();
+        loadSchedule();
+    } catch (err) {
+        errorText.textContent = 'Network error. Please try again.';
+        errorEl.classList.remove('hidden');
+    } finally {
+        btn.disabled  = false;
+        btn.innerHTML = '<i class="fa-solid fa-ban" aria-hidden="true"></i> <span>Cancel booking</span>';
+    }
+}
+
+// =====================================================
 // SPAS NEAR YOU
 // =====================================================
 
@@ -3354,6 +3880,7 @@ async function fetchNearbySpas(lat = null, lng = null, locationSource = 'saved')
                             alt="${escapeHtml(spa.name)}">
 
                         <div class="absolute inset-0 bg-gradient-to-t from-black/40 via-black/0 to-transparent"></div>
+                        ${spaBranchTag(spa)}
 
                         <div class="absolute top-3 left-3 flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/80 dark:bg-gray-900/70 text-[#6F5430] dark:text-[#C4A97D] text-[11px] font-semibold backdrop-blur-sm ring-1 ring-black/5 dark:ring-white/10">
                             <i class="fa-solid fa-location-dot text-[#8B7355] dark:text-[#C4A97D] text-[10px]"></i>
@@ -4032,8 +4559,8 @@ document.getElementById('profileModal')?.addEventListener('keydown', (e) => {
 */
 const escapeCloseOrder = [
     ['photoLightbox',       () => closeLightbox()],          // z-[155]
-    ['businessInfoModal',   () => closeBusinessInfo()],      // z-[150]
-    ['logoutModal',         () => closeLogoutModal()],       // z-[145]
+    ['spaMapFull',          () => closeSpaMapFull()],        // z-[150]
+    // logoutModal (z-[145]) is handled in landing-nav.js.
     ['reviewsModal',        () => closeReviewsModal()],      // z-[145]
     ['profileModal',        () => pfEscape()],               // z-[130]; an editor goes back first
     ['bookingDetailsModal', () => bdEscape()],               // z-[125]; the form view goes back first
@@ -4071,7 +4598,6 @@ window.changeMonth              = changeMonth;
 window.openProfileModal         = openProfileModal;
 window.submitCustomerPhoto      = submitCustomerPhoto;
 window.closeProfileModal        = closeProfileModal;
-window.closeProfileDropdown     = closeProfileDropdown;
 window.pfShowView               = pfShowView;
 window.pfSave                   = pfSave;
 window.pfBackdropClick          = pfBackdropClick;
@@ -4081,12 +4607,16 @@ window.pfSetNearbyFrom          = pfSetNearbyFrom;
 window.showSpaToast             = showSpaToast;
 window.openTermsModal           = openTermsModal;
 window.closeTermsModal          = closeTermsModal;
+window.acceptTermsModal         = acceptTermsModal;
 window.openBookingDetailsModal  = openBookingDetailsModal;
 window.closeBookingDetailsModal = closeBookingDetailsModal;
 window.openRescheduleModal      = openRescheduleModal;
 window.closeRescheduleModal     = closeRescheduleModal;
 window.bdBackdropClick          = bdBackdropClick;
 window.submitRescheduleRequest  = submitRescheduleRequest;
+window.openCancelView           = openCancelView;
+window.closeCancelView          = closeCancelView;
+window.submitCancelBooking      = submitCancelBooking;
 window.openRatingModal          = openRatingModal;
 window.closeRatingModal         = closeRatingModal;
 window.openReviewsModal         = openReviewsModal;
@@ -4109,8 +4639,6 @@ window.clearResumeUpload        = clearResumeUpload;
 window.showResumeUploadStatus   = showResumeUploadStatus;
 window.handleResumeFileSelect   = handleResumeFileSelect;
 window.formatFileSize           = formatFileSize;
-window.openLogoutModal          = openLogoutModal;
-window.closeLogoutModal         = closeLogoutModal;
 window.setScheduleView          = setScheduleView;
 window.jumpToScheduleMonth      = jumpToScheduleMonth;
 window.openLightbox             = openLightbox;
@@ -4474,3 +5002,61 @@ function dismissRateReminder() {
 
 window.dismissRateReminder = dismissRateReminder;
 window.rateFromReminder    = rateFromReminder;
+
+// =====================================================
+// DEEP LINKS FROM OTHER PAGES  (/?open=appointments|schedule|profile)
+// =====================================================
+/*
+  My Appointments, My Schedule and Profile are modals on / only. On the public
+  pages the navbar and footer link to /?open=<name> instead (landing footer
+  Phase 1, Q1-A); this opens the matching modal once, then removes the
+  parameter so a refresh or Back doesn't open it again. Only customers have
+  these modals (the profile dropdown is the marker); anyone else just gets
+  the parameter removed.
+*/
+document.addEventListener('DOMContentLoaded', function () {
+    const params = new URLSearchParams(window.location.search);
+    const target = params.get('open');
+    if (!target) return;
+
+    params.delete('open');
+    const query = params.toString();
+    window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+
+    if (!document.getElementById('profileDropdownBtn')) return;
+
+    const openers = {
+        appointments: openAppointmentsModal,
+        schedule:     openScheduleModal,
+        profile:      openProfileModal,
+    };
+    if (Object.prototype.hasOwnProperty.call(openers, target)) openers[target]();
+});
+
+// =====================================================
+// KEEP /#browseSections IN VIEW WHILE THE PAGE SETTLES
+// =====================================================
+/*
+  "Book Now" and "Browse spas" from other pages land on /#browseSections. The browser jumps
+  once on load, but content above can still grow afterwards (Spas near you
+  appears after the browser shares its location; images load), pushing the
+  target down. Re-align on every layout change for a few seconds, and stop
+  as soon as the visitor scrolls, clicks or types (landing footer Phase 3).
+*/
+(function keepHashTargetInView() {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (id !== 'browseSections') return;
+    const target = document.getElementById(id);
+    if (!target || typeof ResizeObserver === 'undefined') return;
+
+    let settled = false;
+    const stop = () => { settled = true; observer.disconnect(); };
+    ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(evt =>
+        window.addEventListener(evt, stop, { once: true, passive: true }));
+
+    const observer = new ResizeObserver(() => {
+        if (!settled) target.scrollIntoView({ block: 'start' });
+    });
+    observer.observe(document.body);
+    setTimeout(stop, 5000);
+})();

@@ -7,6 +7,7 @@ use App\Mail\RescheduleRejectedMail;
 use App\Models\Booking;
 use App\Models\OperatingHours;
 use App\Models\RescheduleRequest;
+use App\Services\Bookings\StaleRequestExpiry;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -108,7 +109,7 @@ class RescheduleRequestController extends Controller
                     $q->where('branch_id', $branchId);
                 }
             })
-            ->where('status', 'pending')
+            ->open()   // past the original start = expired, never listed (Phase 3, D5)
             ->orderBy('created_at', 'desc')
             ->get()
             ->map(fn($r) => $this->formatRequest($r));
@@ -121,11 +122,25 @@ class RescheduleRequestController extends Controller
     // =====================================================
     public function approve(Request $request, RescheduleRequest $rescheduleRequest)
     {
+        $this->abortUnlessReviewerScope($rescheduleRequest);
+
         if (!$rescheduleRequest->isPending()) {
             return response()->json(['message' => 'This request has already been reviewed.'], 422);
         }
 
+        if ($stale = $this->expireIfStale($rescheduleRequest)) {
+            return $stale;
+        }
+
         $booking = $rescheduleRequest->booking;
+
+        // The requested slot itself may have passed while the request waited.
+        $requestedStart = Carbon::parse($rescheduleRequest->requested_date->toDateString().' '.$rescheduleRequest->requested_time);
+        if ($requestedStart->lte(now())) {
+            return response()->json([
+                'message' => 'The requested date and time have already passed. Please reject and ask the customer to pick a new time.',
+            ], 422);
+        }
 
         // Preserve original treatment duration so end_time is always correct
         // after the booking is moved to the new date/time
@@ -158,25 +173,24 @@ class RescheduleRequestController extends Controller
             ], 422);
         }
 
-        // Re-check therapist availability at approval time — the slot may
-        // have filled in the gap between submission and review. Same pattern
-        // used in ReassignmentRequestController::approve().
-        $conflict = Booking::query()
-            ->where('id', '!=', $booking->id)
-            ->where('branch_id', $booking->branch_id)
-            ->where('appointment_date', $rescheduleRequest->requested_date)
-            ->where('therapist_id', $booking->therapist_id)
-            ->whereIn('status', ['reserved', 'pending', 'ongoing'])
-            ->where(function ($q) use ($newStart, $newEnd) {
-                $q->where('start_time', '<', $newEnd->format('H:i:s'))
-                  ->where('end_time', '>', $newStart->format('H:i:s'));
-            })
-            ->exists();
+        // Re-check the assigned therapist at approval time with the shared rule
+        // (TherapistAssigner): on shift for the whole new time, not on leave, no
+        // other booking. Off shift or on leave → refuse; staff reassign first
+        // (staff scheduling Phase 3, Q4 A). Unassigned bookings skip this.
+        if ($booking->therapist_id) {
+            $problem = app(\App\Services\Bookings\TherapistAssigner::class)->rejectionFor(
+                (int) $booking->therapist_id,
+                $booking,
+                $rescheduleRequest->requested_date->toDateString(),
+                $newStart->format('H:i'),
+                $newEnd->format('H:i')
+            );
 
-        if ($conflict) {
-            return response()->json([
-                'message' => 'The assigned therapist already has another appointment at the requested time. Please reject and ask the customer to pick a different time, or reassign the therapist first.',
-            ], 422);
+            if ($problem) {
+                return response()->json([
+                    'message' => $problem.' Reassign the booking to another therapist first, or reject and ask the customer to pick a different time.',
+                ], 422);
+            }
         }
 
         // Update the booking — appointment_date, start_time, AND end_time
@@ -215,8 +229,14 @@ class RescheduleRequestController extends Controller
             'rejection_reason' => ['required', 'string', 'min:5', 'max:500'],
         ]);
 
+        $this->abortUnlessReviewerScope($rescheduleRequest);
+
         if (!$rescheduleRequest->isPending()) {
             return response()->json(['message' => 'This request has already been reviewed.'], 422);
+        }
+
+        if ($stale = $this->expireIfStale($rescheduleRequest)) {
+            return $stale;
         }
 
         $rescheduleRequest->update([
@@ -242,20 +262,38 @@ class RescheduleRequestController extends Controller
     // =====================================================
     // CUSTOMER: Get reschedule status for a booking
     // =====================================================
-    public function status(Booking $booking)
+    /**
+     * Two routes reach this: the web one binds {booking}, the app's binds
+     * {bookingId}. It used to call authorize('view') with no BookingPolicy
+     * defined, so it always answered 403 (found in the lifecycle fix, Phase 3).
+     * Now: the customer's own booking only, otherwise 404.
+     */
+    public function status(Request $request)
     {
-        $this->authorize('view', $booking);
+        // Untyped on purpose: no implicit binding, so both route shapes give the raw id.
+        $id = $request->route('booking') ?? $request->route('bookingId');
+        $id = $id instanceof Booking ? $id->id : $id;
+
+        $booking = Booking::whereKey((int) $id)
+            ->where('customer_user_id', Auth::id())
+            ->firstOrFail();
 
         $latest = RescheduleRequest::where('booking_id', $booking->id)
             ->latest()
+            ->latest('id')
             ->first();
 
         if (!$latest) {
             return response()->json(['status' => null]);
         }
 
+        // Q1-C: the app is sent `rejected` for an expired request until it knows
+        // `expired`; the web reads the real value. `expired` is new and additive.
+        $isApi = $request->is('api/*') || $request->routeIs('reschedule.flutter.status');
+
         return response()->json([
-            'status'           => $latest->status,
+            'status'           => $isApi ? $latest->legacyStatus() : $latest->status,
+            'expired'          => $latest->isExpired(),
             'requested_date'   => $latest->requested_date->format('F j, Y'),
             'requested_time'   => Carbon::parse($latest->requested_time)->format('g:i A'),
             'reason'           => $latest->reason,
@@ -264,8 +302,42 @@ class RescheduleRequestController extends Controller
     }
 
     // =====================================================
-    // Helper
+    // Helpers
     // =====================================================
+
+    /**
+     * Reviewers act only on requests for bookings of their own spa and
+     * current branch (same scope as index()). The permission middleware
+     * checks the permission, not the request (lifecycle fix, Phase 3).
+     */
+    private function abortUnlessReviewerScope(RescheduleRequest $r): void
+    {
+        $user = Auth::user();
+        $branchId = $user->currentBranchId() ?? $user->branch_id;
+        $booking = $r->booking;
+
+        abort_unless(
+            $booking
+            && (int) $booking->spa_id === (int) $user->spa_id
+            && (int) $booking->branch_id === (int) $branchId,
+            404
+        );
+    }
+
+    /** D5: too late to answer → expire it now (customer emailed) and say so. */
+    private function expireIfStale(RescheduleRequest $r): ?\Illuminate\Http\JsonResponse
+    {
+        if (! $r->isPastDeadline()) {
+            return null;
+        }
+
+        app(StaleRequestExpiry::class)->expireReschedule($r);
+
+        return response()->json([
+            'message' => 'This request expired: the appointment has already started or is closed, so the original schedule stands.',
+        ], 422);
+    }
+
     private function formatRequest(RescheduleRequest $r): array
     {
         $booking = $r->booking;

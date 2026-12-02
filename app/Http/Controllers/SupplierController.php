@@ -11,6 +11,14 @@ use Illuminate\Validation\Rule;
 
 class SupplierController extends Controller
 {
+    /**
+     * Philippine phone, local format, digits only. Suppliers are businesses and
+     * often only have a landline, so both are accepted:
+     *   mobile   09XXXXXXXXX  (11 digits, same rule as bookings, profile, hiring)
+     *   landline 0 + area code + number, 10 digits (e.g. 0461234567, 0281234567)
+     */
+    public const PHONE_REGEX = '/^(09\d{9}|0[2-8]\d{8})$/';
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -55,9 +63,9 @@ class SupplierController extends Controller
             ],
             'contact_person' => ['nullable', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:50'],
+            'phone' => ['nullable', 'string', 'regex:' . self::PHONE_REGEX],
             'address' => ['nullable', 'string', 'max:1000'],
-        ]);
+        ], $this->supplierMessages());
 
         Supplier::create([
             'spa_id' => $spaId,
@@ -92,9 +100,9 @@ class SupplierController extends Controller
             ],
             'contact_person' => ['nullable', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:50'],
+            'phone' => ['nullable', 'string', 'regex:' . self::PHONE_REGEX],
             'address' => ['nullable', 'string', 'max:1000'],
-        ]);
+        ], $this->supplierMessages());
 
         $supplier->update($data);
 
@@ -166,11 +174,9 @@ class SupplierController extends Controller
                         ->where('spa_id', $user->spa_id)
                         ->where('is_active', true)),
             ],
-            'unit_cost' => ['nullable', 'numeric', 'min:0'],
-            'lead_time_days' => ['nullable', 'integer', 'min:0'],
-            'minimum_order_quantity' => ['nullable', 'numeric', 'gt:0'],
+            ...$this->productTermRules(),
             'is_preferred' => ['nullable', 'boolean'],
-        ]);
+        ], $this->productTermMessages());
 
         $product = Product::query()
             ->where('spa_id', $user->spa_id)
@@ -209,12 +215,10 @@ class SupplierController extends Controller
         );
 
         $data = $request->validateWithBag('editSupplierProduct', [
-            'unit_cost' => ['nullable', 'numeric', 'min:0'],
-            'lead_time_days' => ['nullable', 'integer', 'min:0'],
-            'minimum_order_quantity' => ['nullable', 'numeric', 'gt:0'],
+            ...$this->productTermRules(),
             'is_preferred' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
-        ]);
+        ], $this->productTermMessages());
 
         if (
             $supplier->status !== 'active'
@@ -232,9 +236,10 @@ class SupplierController extends Controller
         $supplierService->updateProduct(
             $supplierProduct,
             [
-                'unit_cost' => $data['unit_cost'] ?? $supplierProduct->unit_cost,
-                'lead_time_days' => $data['lead_time_days'] ?? $supplierProduct->lead_time_days,
-                'minimum_order_quantity' => $data['minimum_order_quantity'] ?? $supplierProduct->minimum_order_quantity,
+                // A field left blank clears the saved value (it used to keep the old one).
+                'unit_cost' => $data['unit_cost'] ?? null,
+                'lead_time_days' => $data['lead_time_days'] ?? null,
+                'minimum_order_quantity' => $data['minimum_order_quantity'] ?? null,
                 'is_preferred' => $request->boolean('is_preferred'),
                 'is_active' => $request->boolean('is_active'),
             ]
@@ -244,5 +249,32 @@ class SupplierController extends Controller
             'success',
             'Supplier product updated successfully.'
         );
+    }
+
+    private function supplierMessages(): array
+    {
+        return [
+            'phone.regex' => 'Enter a mobile number (09171234567) or a landline with area code (0461234567), digits only.',
+        ];
+    }
+
+    private function productTermRules(): array
+    {
+        return [
+            'unit_cost' => ['nullable', 'numeric', 'min:0', 'max:' . config('limits.money'), 'decimal:0,2'],
+            'lead_time_days' => ['nullable', 'integer', 'min:0', 'max:' . config('limits.lead_time_days')],
+            'minimum_order_quantity' => ['nullable', 'numeric', 'gt:0', 'max:' . config('limits.quantity'), 'decimal:0,3'],
+        ];
+    }
+
+    private function productTermMessages(): array
+    {
+        return [
+            'unit_cost.max' => 'Unit cost cannot be more than ₱' . number_format(config('limits.money')) . '.',
+            'unit_cost.decimal' => 'Unit cost can have at most 2 decimal places.',
+            'lead_time_days.max' => 'Lead time cannot be more than ' . config('limits.lead_time_days') . ' days.',
+            'minimum_order_quantity.max' => 'Minimum order quantity cannot be more than ' . number_format(config('limits.quantity')) . '.',
+            'minimum_order_quantity.decimal' => 'Minimum order quantity can have at most 3 decimal places.',
+        ];
     }
 }

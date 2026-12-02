@@ -24,7 +24,13 @@
                 ? 'confirmed by ' . ($b->arrivalConfirmedBy?->first_name ?? 'the branch')
                 : 'code entered';
 
-            return ['Arrived ' . $b->arrival_confirmed_at->format('g:i A') . ' (' . $how . ')', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'];
+            // Q6-B: a hand confirmation after the appointment ended is labelled late,
+            // because the time stored is when it was confirmed, not the arrival.
+            $when = $b->arrivalConfirmedLate()
+                ? 'Arrival confirmed late, ' . $b->arrival_confirmed_at->format('M d, g:i A')
+                : 'Arrived ' . $b->arrival_confirmed_at->format('g:i A');
+
+            return [$when . ' (' . $how . ')', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'];
         }
 
         if ($b->arrival_locked_at) {
@@ -38,6 +44,11 @@
         return ['Not arrived yet', 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'];
     };
 @endphp
+
+{{-- The arrival modals below also serve the "Needs Checkout" list on Appointments
+     (booking lifecycle fix, Phase 2, D4), so they render for staff who can edit
+     appointments even on a day with no visits. --}}
+@php $renderArrivalModals = $myVisits->isNotEmpty() || $branchVisits->isNotEmpty() || ($visitUser?->hasBranchPermission('edit appointments') ?? false); @endphp
 
 @if ($myVisits->isNotEmpty() || $branchVisits->isNotEmpty())
 <div id="home-visits" class="overflow-hidden bg-white border border-gray-200 shadow-sm scroll-mt-6 rounded-2xl dark:bg-gray-800 dark:border-gray-700">
@@ -153,6 +164,9 @@
     @endif
 </div>
 
+@endif
+
+@if ($renderArrivalModals)
 {{-- ═══ Enter arrival code ═══ --}}
 <div id="arrivalCodeModal" class="fixed inset-0 z-50 hidden overflow-y-auto bg-black/50">
     <div class="flex items-start justify-center min-h-full p-4 sm:items-center">
@@ -171,7 +185,7 @@
             <form method="POST" class="px-4 py-6 space-y-4 sm:px-6" data-arrival-form>
                 @csrf
                 <div>
-                    <label for="arrival_code_input" class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Arrival code</label>
+                    <label for="arrival_code_input" class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Arrival code <x-required-mark /></label>
                     <input id="arrival_code_input" name="arrival_code" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
                            autocomplete="one-time-code" required placeholder="••••"
                            class="w-full min-h-[44px] px-3 py-2 text-2xl font-semibold tracking-[0.5em] text-center border border-gray-300 rounded-xl dark:border-gray-600 dark:bg-gray-700 dark:text-white">
@@ -213,7 +227,7 @@
                     <p class="text-sm text-amber-800 dark:text-amber-300">Call the customer first and check that the right person arrived.</p>
                 </div>
                 <div>
-                    <label for="arrival_reason_input" class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Why couldn't the code be used?</label>
+                    <label for="arrival_reason_input" class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Why couldn't the code be used? <x-required-mark /></label>
                     <textarea id="arrival_reason_input" name="arrival_reason" rows="3" maxlength="500" required minlength="5"
                               placeholder="e.g. Customer's phone is dead; called them and they confirmed the therapist arrived."
                               class="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl dark:border-gray-600 dark:bg-gray-700 dark:text-white"></textarea>

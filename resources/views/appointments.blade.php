@@ -108,12 +108,12 @@
         </div>
 
         <div class="p-4 bg-white border border-gray-200 shadow-sm sm:p-5 rounded-2xl dark:bg-gray-800 dark:border-gray-700">
-            <p class="text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">Collected Today</p>
+            <p class="text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">Paid Toward Today</p>
             <div class="flex flex-col mt-3 sm:flex-row sm:items-end sm:justify-between">
                 <h3 id="stat-collected" class="text-2xl font-semibold text-gray-900 sm:text-3xl dark:text-white">
                     ₱{{ number_format($summary['collected_today'], 2) }}
                 </h3>
-                <span class="text-xs text-gray-500 sm:text-sm dark:text-gray-400">Recorded payments</span>
+                <span class="text-xs text-gray-500 sm:text-sm dark:text-gray-400">Any status, incl. deposits</span>
             </div>
         </div>
     </div>
@@ -128,7 +128,7 @@
             <div>
                 <h2 class="text-base font-semibold text-amber-900 dark:text-amber-200">Needs Attention Right Now</h2>
                 <p class="text-sm text-amber-700 dark:text-amber-300">
-                    Pending appointments should be processed first — mark them as ongoing or cancelled and record payment received.
+                    These appointments have started but nobody has processed them yet — start the session, check out, or mark them as a no-show.
                 </p>
             </div>
             <span id="pendingBadge"
@@ -188,6 +188,9 @@
                                             data-paid="{{ $booking->resolved_amount_paid }}"
                                             data-due="{{ $booking->resolved_balance_amount }}"
                                             data-status="{{ $booking->status }}"
+                                            data-checkout-block="{{ $booking->checkout_block }}"
+                                            data-start-block="{{ $booking->start_block }}"
+                                            data-clockout-warning="{{ $booking->clockout_warning }}"
                                             class="{{ $btn['process'] }}">
                                         <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>{{ $btnLabel['process'] }}
                                     </button>
@@ -201,6 +204,119 @@
             </div>
         </div>
     </div>
+
+    {{-- ── Needs checkout (booking lifecycle fix, Phase 2, D3/Q1-A) ──
+         Open bookings past their end time, any date, oldest first. Nothing
+         completes by itself: staff check out, mark a no-show, or cancel. A
+         missing therapist (Q5-A) or unconfirmed home-visit arrival (D4) is shown
+         as the step to do first. Same card pattern as "No Therapist Assigned". --}}
+    @if($canEdit && ($needsCheckout ?? collect())->isNotEmpty())
+        @php $arrivalErrorBag = $errors->arrival; @endphp
+        <div id="needs-checkout" class="overflow-hidden bg-white border shadow-sm scroll-mt-6 border-amber-200 rounded-2xl dark:bg-gray-800 dark:border-amber-800">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-4 border-b sm:px-6 border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-900/10">
+                <div>
+                    <h2 class="text-base font-semibold text-amber-900 dark:text-amber-200">Needs Checkout</h2>
+                    <p class="text-sm text-amber-700 dark:text-amber-300">
+                        These appointments have ended but were never closed. Check each one out to record the payment and deduct its products, or mark it as a no-show or cancelled.
+                    </p>
+                </div>
+                <span class="inline-flex items-center px-3 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                    {{ $needsCheckout->count() }} to close
+                </span>
+            </div>
+
+            @if ($arrivalErrorBag && $arrivalErrorBag->any())
+                <div class="px-4 pt-4 sm:px-6">
+                    <p class="p-3 text-sm text-red-700 border border-red-200 bg-red-50 rounded-xl dark:bg-red-900/10 dark:border-red-800 dark:text-red-300" role="alert">
+                        {{ $arrivalErrorBag->first() }}
+                    </p>
+                </div>
+            @endif
+
+            <ul role="list" class="divide-y divide-gray-200 dark:divide-gray-700">
+                @foreach($needsCheckout as $booking)
+                    @php
+                        $needsTherapist = $booking->therapist_id === null;
+                        $needsArrival   = ! $needsTherapist && $booking->requiresArrivalCode() && ! $booking->isArrivalConfirmed();
+                        $endedAt        = $booking->endsAt();
+                        $fromEarlierDay = $booking->appointment_date?->lt(today());
+                    @endphp
+                    <li class="flex flex-col gap-3 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+                        <div class="text-sm">
+                            <p class="font-medium text-gray-900 dark:text-white">{{ $booking->customer_name ?? 'Walk-in Customer' }} · {{ $booking->treatment_label }}</p>
+                            <p class="text-gray-500 dark:text-gray-400">
+                                {{ $booking->appointment_date?->format('M d, Y') }},
+                                {{ \Carbon\Carbon::parse($booking->start_time)->format('h:i A') }} – {{ \Carbon\Carbon::parse($booking->end_time)->format('h:i A') }}
+                                · {{ $booking->service_type_label }}
+                                · {{ $booking->therapist ? trim($booking->therapist->first_name . ' ' . $booking->therapist->last_name) : 'No therapist' }}
+                            </p>
+                            <p class="text-gray-500 dark:text-gray-400">
+                                Paid ₱{{ number_format($booking->resolved_amount_paid, 2) }}
+                                · <span class="text-amber-700 dark:text-amber-300">Remaining ₱{{ number_format($booking->resolved_balance_amount, 2) }}</span>
+                            </p>
+                            <div class="flex flex-wrap gap-2 mt-2">
+                                <span class="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full {{ $statusClasses[$booking->status] ?? $statusFallback }}">
+                                    {{ \App\Models\Booking::statusLabel($booking->status) }}
+                                </span>
+                                <span class="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full {{ $fromEarlierDay ? 'text-red-700 bg-red-100 dark:bg-red-900/40 dark:text-red-300' : 'text-amber-800 bg-amber-100 dark:bg-amber-900/40 dark:text-amber-300' }}">
+                                    Ended {{ $endedAt?->diffForHumans() }}
+                                </span>
+                                @if($needsTherapist)
+                                    <span class="inline-flex items-center px-3 py-1 text-xs font-medium text-red-700 bg-red-100 rounded-full dark:bg-red-900/40 dark:text-red-300">No therapist recorded</span>
+                                @elseif($needsArrival)
+                                    <span class="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full text-amber-800 bg-amber-100 dark:bg-amber-900/40 dark:text-amber-300">Arrival not confirmed</span>
+                                @elseif($booking->arrivalConfirmedLate())
+                                    <span class="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full text-emerald-800 bg-emerald-100 dark:bg-emerald-900/40 dark:text-emerald-300"
+                                          title="{{ $booking->arrival_manual_reason }}">
+                                        Arrival confirmed late · {{ $booking->arrival_confirmed_at->format('M d, g:i A') }}
+                                    </span>
+                                @endif
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-2 shrink-0">
+                            @if($needsTherapist && ($assignableTherapists ?? collect())->isEmpty())
+                                <span class="inline-flex items-center px-3 py-2 text-xs font-medium text-red-700 bg-red-100 rounded-xl dark:bg-red-900/40 dark:text-red-300">
+                                    No active therapist at this branch to assign
+                                </span>
+                            @elseif($needsTherapist)
+                                <button type="button"
+                                        onclick="openAssignTherapistModal(this)"
+                                        data-id="{{ $booking->id }}"
+                                        data-customer="{{ $booking->customer_name }}"
+                                        class="{{ $btn['reassign'] }}">
+                                    <i class="fa-solid fa-user-plus" aria-hidden="true"></i>Assign therapist
+                                </button>
+                            @elseif($needsArrival)
+                                <button type="button"
+                                        data-arrival-open="manual"
+                                        data-action="{{ route('appointments.arrival.manual', $booking) }}"
+                                        data-customer="{{ $booking->customer_name }}"
+                                        class="{{ $btn['reassign'] }}">
+                                    <i class="fa-solid fa-user-check" aria-hidden="true"></i>Confirm arrival
+                                </button>
+                            @endif
+                            <button type="button"
+                                    onclick="openProcessModal(this)"
+                                    data-id="{{ $booking->id }}"
+                                    data-customer="{{ $booking->customer_name }}"
+                                    data-treatment="{{ $booking->treatment_label }}"
+                                    data-source="{{ $booking->booking_source }}"
+                                    data-total="{{ $booking->resolved_total_amount }}"
+                                    data-paid="{{ $booking->resolved_amount_paid }}"
+                                    data-due="{{ $booking->resolved_balance_amount }}"
+                                    data-status="{{ $booking->status }}"
+                                    data-checkout-block="{{ $booking->checkout_block }}"
+                                    data-start-block="{{ $booking->start_block }}"
+                                    data-clockout-warning="{{ $booking->clockout_warning }}"
+                                    class="{{ $btn['process'] }}">
+                                <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>{{ $btnLabel['process'] }}
+                            </button>
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     {{-- ── Paid online bookings with no therapist yet (staff verification, decision Q17) ── --}}
     @if($canEdit && ($unassignedBookings ?? collect())->isNotEmpty())
@@ -243,6 +359,9 @@
                                 data-appointment-date="{{ $booking->appointment_date?->format('Y-m-d') }}"
                                 data-start-time="{{ $booking->start_time }}"
                                 data-status="{{ $booking->status }}"
+                                            data-checkout-block="{{ $booking->checkout_block }}"
+                                            data-start-block="{{ $booking->start_block }}"
+                                            data-clockout-warning="{{ $booking->clockout_warning }}"
                                 class="{{ $btn['process'] }}">
                             <i class="fa-solid fa-user-plus" aria-hidden="true"></i>Assign therapist
                         </button>
@@ -290,6 +409,9 @@
                         <tr role="row"
                             data-booking-id="{{ $booking->id }}"
                             data-status="{{ $booking->status }}"
+                                            data-checkout-block="{{ $booking->checkout_block }}"
+                                            data-start-block="{{ $booking->start_block }}"
+                                            data-clockout-warning="{{ $booking->clockout_warning }}"
                             class="hover:bg-gray-50 dark:hover:bg-gray-900/40
                                    {{ $booking->status === 'pending' ? 'bg-amber-50/50 dark:bg-amber-900/10' : '' }}">
                             <td role="cell" data-label="Customer" class="px-6 py-4">
@@ -345,6 +467,9 @@
                                                         data-paid="{{ $booking->resolved_amount_paid }}"
                                                         data-due="{{ $booking->resolved_balance_amount }}"
                                                         data-status="{{ $booking->status }}"
+                                            data-checkout-block="{{ $booking->checkout_block }}"
+                                            data-start-block="{{ $booking->start_block }}"
+                                            data-clockout-warning="{{ $booking->clockout_warning }}"
                                                         class="{{ $btn['process'] }}">
                                                     <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>{{ $btnLabel['process'] }}
                                                 </button>
@@ -360,8 +485,11 @@
                                                         data-paid="{{ $booking->resolved_amount_paid }}"
                                                         data-due="{{ $booking->resolved_balance_amount }}"
                                                         data-status="{{ $booking->status }}"
-                                                        class="{{ $btn['cancel'] }}">
-                                                    <i class="fa-solid fa-ban" aria-hidden="true"></i>{{ $btnLabel['cancel'] }}
+                                            data-checkout-block="{{ $booking->checkout_block }}"
+                                            data-start-block="{{ $booking->start_block }}"
+                                            data-clockout-warning="{{ $booking->clockout_warning }}"
+                                                        class="{{ $btn['process'] }}">
+                                                    <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>{{ $btnLabel['process'] }}
                                                 </button>
                                             @endif
                                             <button type="button"
@@ -379,6 +507,9 @@
                                                     data-appointment-date="{{ $booking->appointment_date?->format('Y-m-d') }}"
                                                     data-start-time="{{ $booking->start_time }}"
                                                     data-status="{{ $booking->status }}"
+                                            data-checkout-block="{{ $booking->checkout_block }}"
+                                            data-start-block="{{ $booking->start_block }}"
+                                            data-clockout-warning="{{ $booking->clockout_warning }}"
                                                     class="{{ $btn['edit'] }}">
                                                 <i class="fa-solid fa-pen" aria-hidden="true"></i>{{ $btnLabel['edit'] }}
                                             </button>
@@ -437,6 +568,9 @@
                         <tr role="row"
                             data-booking-id="{{ $booking->id }}"
                             data-status="{{ $booking->status }}"
+                                            data-checkout-block="{{ $booking->checkout_block }}"
+                                            data-start-block="{{ $booking->start_block }}"
+                                            data-clockout-warning="{{ $booking->clockout_warning }}"
                             class="hover:bg-gray-50 dark:hover:bg-gray-900/40">
                             <td role="cell" data-label="Customer" class="px-6 py-4 text-sm text-gray-900 dark:text-white">
                                 {{ $booking->customer_name ?? 'Walk-in Customer' }}
@@ -479,6 +613,9 @@
                                                     data-appointment-date="{{ $booking->appointment_date?->format('Y-m-d') }}"
                                                     data-start-time="{{ $booking->start_time }}"
                                                     data-status="{{ $booking->status }}"
+                                            data-checkout-block="{{ $booking->checkout_block }}"
+                                            data-start-block="{{ $booking->start_block }}"
+                                            data-clockout-warning="{{ $booking->clockout_warning }}"
                                                     class="{{ $btn['edit'] }}">
                                                 <i class="fa-solid fa-pen" aria-hidden="true"></i>{{ $btnLabel['edit'] }}
                                             </button>
@@ -535,7 +672,7 @@
     <div class="overflow-hidden bg-white border border-gray-200 shadow-sm rounded-2xl dark:bg-gray-800 dark:border-gray-700">
         <div class="px-4 py-4 border-b border-gray-200 sm:px-6 dark:border-gray-700">
             <h2 class="text-base font-semibold text-gray-900 dark:text-white">History</h2>
-            <p class="text-sm text-gray-500 dark:text-gray-400">Completed, cancelled, and past records for reference.</p>
+            <p class="text-sm text-gray-500 dark:text-gray-400">Completed, cancelled, and no-show records. Ended appointments nobody closed are under Needs Checkout.</p>
         </div>
         <div class="md:overflow-x-auto">
             <table role="table" class="rt min-w-full divide-y divide-gray-200 dark:divide-gray-700">
@@ -612,7 +749,7 @@
             <div class="flex items-start justify-between gap-3 px-4 py-4 border-b border-gray-200 sm:px-6 dark:border-gray-700">
                 <div>
                     <h2 id="processModalTitle" class="text-lg font-semibold text-gray-900 dark:text-white">Process Appointment</h2>
-                    <p class="text-sm text-gray-500 dark:text-gray-400">Record customer payment and continue the appointment flow.</p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">Start the session, check out, or close the appointment.</p>
                 </div>
                 <button type="button" onclick="closeProcessModal()" aria-label="Close dialog"
                         class="inline-flex items-center justify-center text-gray-500 min-h-[44px] min-w-[44px] rounded-xl hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200">
@@ -641,10 +778,33 @@
                     </div>
                 </div>
                 <div>
-                    <label for="process_status" class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Next Status</label>
+                    <label for="process_status" class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Action</label>
                     {{-- Options are populated by openProcessModal(); see notes on finding 21. --}}
                     <select id="process_status" name="status"
                             class="w-full min-h-[44px] px-3 py-2 text-sm border border-gray-300 rounded-xl dark:border-gray-600 dark:bg-gray-700 dark:text-white"></select>
+                </div>
+                {{-- Why Check out isn't offered yet (booking lifecycle fix, Phase 2). --}}
+                <p id="process_block_note" role="status" class="hidden p-3 text-sm rounded-xl text-amber-800 bg-amber-50 ring-1 ring-amber-200 dark:bg-amber-900/10 dark:text-amber-300 dark:ring-amber-800">
+                    <i class="mr-1 fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                    <span id="process_block_text"></span> Check out appears here once that's done.
+                </p>
+                {{-- Why Start isn't offered (attendance-aware booking, Phase 1, D3). --}}
+                <p id="process_start_block_note" role="status" class="hidden p-3 text-sm rounded-xl text-amber-800 bg-amber-50 ring-1 ring-amber-200 dark:bg-amber-900/10 dark:text-amber-300 dark:ring-amber-800">
+                    <i class="mr-1 fa-solid fa-user-clock" aria-hidden="true"></i>
+                    <span id="process_start_block_text"></span>
+                </p>
+                {{-- Checkout after the therapist left before the start (Phase 1, D3 / Q4 B):
+                     staff must confirm; the server re-checks confirm_clocked_out. --}}
+                <div id="process_clockout_wrapper" class="hidden p-3 space-y-2 text-sm rounded-xl text-amber-800 bg-amber-50 ring-1 ring-amber-200 dark:bg-amber-900/10 dark:text-amber-300 dark:ring-amber-800">
+                    <p role="status">
+                        <i class="mr-1 fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                        <span id="process_clockout_text"></span>
+                    </p>
+                    <label for="process_confirm_clocked_out" class="flex items-start gap-2 font-medium cursor-pointer min-h-[44px]">
+                        <input type="checkbox" id="process_confirm_clocked_out" name="confirm_clocked_out" value="1"
+                               class="mt-0.5 w-4 h-4 rounded border-amber-400 text-[#8B7355] focus:ring-[#8B7355]">
+                        <span>I confirm this therapist did the session.</span>
+                    </label>
                 </div>
                 <p id="process_end_note" class="hidden p-3 text-sm text-gray-700 rounded-xl bg-gray-50 ring-1 ring-gray-200 dark:bg-gray-700/40 dark:text-gray-200 dark:ring-gray-700">
                     <i class="mr-1 fa-solid fa-circle-info text-gray-500 dark:text-gray-400" aria-hidden="true"></i>
@@ -664,6 +824,54 @@
                     <button type="submit"
                             class="min-h-[44px] rounded-xl bg-[#8B7355] px-4 py-2 text-sm font-medium text-white hover:bg-[#7A6348]">
                         Save Action
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endif
+
+{{-- ═══════════════════════════════════════════════════
+     ASSIGN THERAPIST MODAL (Needs Checkout, Phase 2, Q5-A)
+     Records who did an overdue session that had no therapist.
+     ═══════════════════════════════════════════════════ --}}
+@if($canEdit && ($assignableTherapists ?? collect())->isNotEmpty())
+<div id="assignTherapistModal" class="fixed inset-0 z-50 hidden overflow-y-auto bg-black/50">
+    <div class="flex items-start justify-center min-h-full p-4 sm:items-center">
+        <div role="dialog" aria-modal="true" aria-labelledby="assignTherapistModalTitle"
+             class="w-full max-w-md bg-white shadow-xl rounded-2xl dark:bg-gray-800">
+            <div class="flex items-start justify-between gap-3 px-4 py-4 border-b border-gray-200 sm:px-6 dark:border-gray-700">
+                <div>
+                    <h2 id="assignTherapistModalTitle" class="text-lg font-semibold text-gray-900 dark:text-white">Who did this session?</h2>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">For <span id="assign_customer"></span>. The therapist you pick is credited for it.</p>
+                </div>
+                <button type="button" onclick="closeAssignTherapistModal()" aria-label="Close dialog"
+                        class="inline-flex items-center justify-center text-gray-500 min-h-[44px] min-w-[44px] rounded-xl hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </div>
+            <form id="assignTherapistForm" method="POST" class="px-4 py-6 space-y-4 sm:px-6">
+                @csrf
+                @method('PUT')
+                <div>
+                    <label for="assign_therapist_id" class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Therapist <x-required-mark /></label>
+                    <select id="assign_therapist_id" name="therapist_id" required
+                            class="w-full min-h-[44px] px-3 py-2 text-sm border border-gray-300 rounded-xl dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                        <option value="">Choose a therapist</option>
+                        @foreach($assignableTherapists as $therapist)
+                            <option value="{{ $therapist->id }}">{{ trim($therapist->first_name . ' ' . $therapist->last_name) }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+                    <button type="button" onclick="closeAssignTherapistModal()"
+                            class="min-h-[44px] px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 rounded-xl hover:bg-gray-300 dark:bg-gray-600 dark:text-gray-200 dark:hover:bg-gray-500">
+                        Close
+                    </button>
+                    <button type="submit"
+                            class="min-h-[44px] rounded-xl bg-[#8B7355] px-4 py-2 text-sm font-medium text-white hover:bg-[#7A6348]">
+                        Save Therapist
                     </button>
                 </div>
             </form>
@@ -876,6 +1084,8 @@
     // whether the segment is {booking} or {id}.
     const ROUTE_UPDATE = @json(route('appointments.update', '__ID__'));
     const ROUTE_STATUS = @json(route('appointments.updateStatus', '__ID__'));
+    const ROUTE_CHECKOUT = @json(route('appointments.checkout', '__ID__'));
+    const ROUTE_ASSIGN = @json(route('appointments.assignTherapist', '__ID__'));
     const ROUTE_DELETE = @json(route('appointments.destroy', '__ID__'));
 
     function routeFor(template, id) { return template.replace('__ID__', encodeURIComponent(id)); }
@@ -899,7 +1109,7 @@
     // ════════════════════════════════════════════════════════════════
     // SHARED MODAL BEHAVIOUR (open/close, Escape, focus, backdrop)
     // ════════════════════════════════════════════════════════════════
-    const MODAL_IDS = ['processModal', 'editModal', 'deleteModal'];
+    const MODAL_IDS = ['processModal', 'assignTherapistModal', 'editModal', 'deleteModal'];
     const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
     let isModalOpen  = false;   // pause table rebuilds while a modal is open
@@ -979,49 +1189,101 @@
 @if($canEdit)
     // Only these two statuses can reach the Process button, but the fallback
     // guarantees the select is never empty (which would submit status=).
-    // Both appear only after the start time (the clock sets them), which is
-    // when a no-show can be recorded (UI rework Phase 3, decision 1A).
+    // 'pending' means the start time passed and nobody has started it yet; the
+    // clock never moves it on (booking lifecycle fix, Q1-B). 'checkout' is not a
+    // status: it posts to the checkout route, which completes the booking (D1).
     const PROCESS_OPTIONS = {
         pending: [
-            { value: 'ongoing',   label: 'Mark as Ongoing (customer has arrived)' },
+            { value: 'ongoing',   label: 'Start session (customer has arrived)' },
+            { value: 'checkout',  label: 'Check out (service done, collect the balance)' },
             { value: 'no_show',   label: 'Mark as No-show (customer didn\'t come)' },
             { value: 'cancelled', label: 'Cancel (customer called to cancel)' },
         ],
         ongoing: [
+            { value: 'checkout',  label: 'Check out (service done, collect the balance)' },
             { value: 'no_show',   label: 'Mark as No-show (customer didn\'t come)' },
             { value: 'cancelled', label: 'Cancel (customer didn\'t proceed)' },
         ],
     };
 
-    // Cancel and no-show collect nothing; payments already received stay as they are.
+    // Which route, payment rule and hint go with the chosen action.
     function togglePaymentField() {
+        const form          = document.getElementById('processForm');
         const statusSelect  = document.getElementById('process_status');
         const amountWrapper = document.getElementById('process_amount_wrapper');
-        const endsBooking   = ['cancelled', 'no_show'].includes(statusSelect.value);
+        const amountInput   = document.getElementById('process_amount_paid');
+        const hint          = document.getElementById('process_hint');
+        const action        = statusSelect.value;
+        const endsBooking   = ['cancelled', 'no_show'].includes(action);
+        const isCheckout    = action === 'checkout';
+        const due           = Number(form.dataset.due || 0);
+
         amountWrapper.classList.toggle('hidden', endsBooking);
         document.getElementById('process_end_note')?.classList.toggle('hidden', !endsBooking);
+
+        // Therapist left before the start: confirmation box, Check out only (D3 / Q4 B).
+        const warning   = form.dataset.clockoutWarning || '';
+        const confirmBx = document.getElementById('process_confirm_clocked_out');
+        const showWarn  = isCheckout && warning !== '';
+        document.getElementById('process_clockout_wrapper').classList.toggle('hidden', !showWarn);
+        confirmBx.required = showWarn;
+        confirmBx.disabled = !showWarn;
+        if (!showWarn) confirmBx.checked = false;
+
+        form.action = routeFor(isCheckout ? ROUTE_CHECKOUT : ROUTE_STATUS, form.dataset.id);
+
+        if (isCheckout) {
+            // The full remaining balance must be collected (Q2-A), so it isn't editable.
+            amountInput.value    = due > 0 ? due.toFixed(2) : '0.00';
+            amountInput.readOnly = true;
+            hint.textContent = due > 0
+                ? 'Collect the full remaining balance to check out. This completes the appointment and deducts its products from inventory.'
+                : 'Nothing is left to pay. Checking out completes the appointment and deducts its products from inventory.';
+        } else {
+            // Starting the session: collecting money now is optional (Q4-A).
+            amountInput.readOnly = false;
+            amountInput.value    = '';
+            hint.textContent = (form.dataset.source || '') === 'online'
+                ? 'Optional. This online booking already paid a deposit; anything left is collected at checkout.'
+                : 'Optional. Record money collected now; anything left is collected at checkout.';
+        }
     }
 
     function openProcessModal(btn) {
         const d = btn.dataset;
+        const form = document.getElementById('processForm');
         document.getElementById('process_customer').textContent  = d.customer  || 'Customer';
         document.getElementById('process_treatment').textContent = d.treatment || '';
         document.getElementById('process_total').textContent     = '₱' + Number(d.total || 0).toFixed(2);
         document.getElementById('process_paid').textContent      = '₱' + Number(d.paid  || 0).toFixed(2);
         document.getElementById('process_due').textContent       = '₱' + Number(d.due   || 0).toFixed(2);
 
-        const amountInput   = document.getElementById('process_amount_paid');
-        const hint          = document.getElementById('process_hint');
+        form.dataset.id     = d.id;
+        form.dataset.due    = d.due || 0;
+        form.dataset.source = d.source || '';
+        form.dataset.clockoutWarning = d.clockoutWarning || '';
+        document.getElementById('process_clockout_text').textContent = d.clockoutWarning || '';
+        document.getElementById('process_confirm_clocked_out').checked = false;
+
         const statusSelect  = document.getElementById('process_status');
         const currentStatus = d.status || 'pending';
-
-        amountInput.value = Number(d.due || 0) > 0 ? Number(d.due || 0).toFixed(2) : '';
 
         let opts = PROCESS_OPTIONS[currentStatus];
         if (!opts) {
             console.warn(`openProcessModal: unexpected status "${currentStatus}", falling back to the pending options.`);
             opts = PROCESS_OPTIONS.pending;
         }
+        // Therapist or arrival still missing: leave Check out out and say why.
+        const block = d.checkoutBlock || '';
+        if (block) opts = opts.filter(o => o.value !== 'checkout');
+        document.getElementById('process_block_text').textContent = block;
+        document.getElementById('process_block_note').classList.toggle('hidden', !block);
+        // Therapist clocked out / marked absent today: leave Start out and say why (D3).
+        const startBlock = d.startBlock || '';
+        if (startBlock) opts = opts.filter(o => o.value !== 'ongoing');
+        document.getElementById('process_start_block_text').textContent = startBlock;
+        document.getElementById('process_start_block_note').classList.toggle('hidden', !startBlock);
+
         statusSelect.innerHTML = '';
         opts.forEach(o => {
             const opt = document.createElement('option');
@@ -1030,17 +1292,23 @@
             statusSelect.appendChild(opt);
         });
 
-        hint.textContent = (d.source || '') === 'online'
-            ? 'This online booking already paid a deposit. Record only the remaining balance collected at the branch.'
-            : 'Record the amount collected directly by the receptionist for this appointment.';
-
         togglePaymentField();
-
-        document.getElementById('processForm').action = routeFor(ROUTE_STATUS, d.id);
         openModal('processModal', '#process_status');
     }
 
     function closeProcessModal() { closeModal('processModal'); }
+
+    // Needs Checkout: record who did an overdue session with no therapist (Q5-A).
+    function openAssignTherapistModal(btn) {
+        const form = document.getElementById('assignTherapistForm');
+        if (!form) return;
+        document.getElementById('assign_customer').textContent = btn.dataset.customer || 'this customer';
+        document.getElementById('assign_therapist_id').value = '';
+        form.action = routeFor(ROUTE_ASSIGN, btn.dataset.id);
+        openModal('assignTherapistModal', '#assign_therapist_id');
+    }
+
+    function closeAssignTherapistModal() { closeModal('assignTherapistModal'); }
 
     function clearEditErrors() {
         document.querySelectorAll('.edit-field-error').forEach(e => e.remove());
@@ -1217,6 +1485,8 @@
 
     window.openProcessModal  = openProcessModal;
     window.closeProcessModal = closeProcessModal;
+    window.openAssignTherapistModal  = openAssignTherapistModal;
+    window.closeAssignTherapistModal = closeAssignTherapistModal;
     window.openEditModal     = openEditModal;
     window.closeEditModal    = closeEditModal;
     window.togglePhoneEdit   = togglePhoneEdit;
@@ -1371,6 +1641,9 @@
                 data-treatment="${esc(b.treatment_label)}" data-source="${esc(b.booking_source)}"
                 data-total="${b.resolved_total_amount}" data-paid="${b.resolved_amount_paid}"
                 data-due="${b.resolved_balance_amount}" data-status="${b.status}"
+                data-checkout-block="${esc(b.checkout_block || '')}"
+                data-start-block="${esc(b.start_block || '')}"
+                data-clockout-warning="${esc(b.clockout_warning || '')}"
                 class="${BTN.process}">
                 <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>${BTN_LABEL.process}
             </button>`;
@@ -1381,8 +1654,11 @@
                 data-treatment="${esc(b.treatment_label)}" data-source="${esc(b.booking_source)}"
                 data-total="${b.resolved_total_amount}" data-paid="${b.resolved_amount_paid}"
                 data-due="${b.resolved_balance_amount}" data-status="${b.status}"
-                class="${BTN.cancel}">
-                <i class="fa-solid fa-ban" aria-hidden="true"></i>${BTN_LABEL.cancel}
+                data-checkout-block="${esc(b.checkout_block || '')}"
+                data-start-block="${esc(b.start_block || '')}"
+                data-clockout-warning="${esc(b.clockout_warning || '')}"
+                class="${BTN.process}">
+                <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>${BTN_LABEL.process}
             </button>`;
         }
         return '';

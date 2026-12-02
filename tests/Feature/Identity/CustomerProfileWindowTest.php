@@ -4,9 +4,9 @@ namespace Tests\Feature\Identity;
 
 use App\Models\Booking;
 use App\Models\User;
-use Database\Seeders\HomeVisitTestSeeder;
-use Database\Seeders\IdentityVerificationTestSeeder;
-use Database\Seeders\PayrollTestAccountsSeeder;
+use Tests\Fixtures\HomeVisitTestSeeder;
+use Tests\Fixtures\IdentityVerificationTestSeeder;
+use Tests\Fixtures\PayrollTestAccountsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
@@ -118,20 +118,20 @@ class CustomerProfileWindowTest extends TestCase
         foreach ([['completed', 1000], ['cancelled', 5000]] as [$status, $amount]) {
             $copy = $base->replicate();
             $copy->forceFill([
-                'status' => $status, 'total_amount' => $amount, 'appointment_date' => '2026-10-20',
+                // Fully paid, like every checkout since the booking lifecycle fix:
+                // DSS revenue counts the money collected (Phase 4, D9/Q1-A).
+                'status' => $status, 'total_amount' => $amount, 'amount_paid' => $amount, 'balance_amount' => 0,
+                'appointment_date' => '2026-10-20',
                 'start_time' => '10:00:00', 'end_time' => '11:00:00', 'arrival_code' => null,
             ])->saveQuietly();
         }
         // The seeded upcoming bookings are reserved, so they don't count either.
 
-        // The page groups by MySQL's HOUR() and DAYOFWEEK(); give SQLite the same functions for this test.
-        $pdo = \DB::connection()->getPdo();
-        $pdo->sqliteCreateFunction('HOUR', fn ($t) => (int) substr((string) $t, 0, 2), 1);
-        $pdo->sqliteCreateFunction('DAYOFWEEK', fn ($d) => (int) date('w', strtotime((string) $d)) + 1, 1);   // MySQL: Sunday = 1
-
-        $response = $this->actingAs($owner)->get(route('decision-support.index', ['from' => '2026-10-01', 'to' => '2026-10-30']));
+        // DSS revamp: Decision Support no longer repeats revenue (D7); Reports shows it
+        // with the same rule (completed bookings, amount paid).
+        $response = $this->actingAs($owner)->get(route('reports.index', ['from' => '2026-10-01', 'to' => '2026-10-30']));
         $response->assertOk();
-        $this->assertEquals(1000, $response->viewData('kpis')['revenue']);
+        $this->assertEquals(1000, $response->viewData('grossRevenue'));
     }
 
     // ── Name: once every 30 days, 24 hours to fix a typo ─────────────────────

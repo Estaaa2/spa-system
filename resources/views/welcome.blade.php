@@ -2,17 +2,9 @@
 <html lang="en">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Levictas</title>
-
-    @vite(['resources/css/app.css', 'resources/css/landing.css', 'resources/js/app.js', 'resources/js/welcome.js'])
-
-    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&display=swap"
-        rel="stylesheet">
-    <link rel="icon" type="image/svg+xml" href="images/1.png" />
-
+    @include('partials.landing.head', [
+        'entries' => ['resources/css/app.css', 'resources/css/landing.css', 'resources/js/app.js', 'resources/js/welcome.js', 'resources/js/chat-widget.js'],
+    ])
 </head>
 
 @php
@@ -42,160 +34,7 @@
     class="bg-[#F6EFE6] dark:bg-gray-900 text-gray-800 dark:text-gray-100 selection:bg-[#D2A85B]/30 selection:text-[#3C2F23]"
     data-fallback-image="{{ \App\Models\BranchProfile::fallbackPhotoUrl() }}">
 
-    <nav class="fixed top-0 left-0 right-0 z-50 transition-all duration-300 nav-glass" id="topNav">
-        <div class="px-4 mx-auto max-w-7xl sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-20">
-                <div class="flex items-center">
-                    <a href="{{ url('/') }}" class="flex items-center space-x-3 group">
-                        <img src="{{ asset('images/1.png') }}" alt="Levictas"
-                            class="w-auto h-10 rounded-md ring-1 ring-black/5">
-                        <div class="flex flex-col leading-tight">
-                            <span
-                                class="text-2xl font-semibold text-[#2D3748] dark:text-white font-['Playfair_Display'] tracking-wide group-hover:text-[#6F5430] dark:group-hover:text-[#C4A97D] transition">
-                                Levictas
-                            </span>
-                            <span class="text-[10px] tracking-[0.18em] text-gray-500 dark:text-gray-400 uppercase">
-                                Spa & Wellness Sanctuary
-                            </span>
-                        </div>
-                    </a>
-                </div>
-
-                <div class="items-center hidden space-x-2 md:flex">
-                    <a href="{{ url('/') }}"
-                        class="relative px-4 py-2 text-sm font-medium rounded-full transition
-                   {{ request()->is('/') ? 'text-[#6F5430] dark:text-[#C4A97D] bg-white/60 dark:bg-gray-800/60 ring-1 ring-black/5 dark:ring-white/10' : 'text-gray-700 dark:text-gray-300 hover:text-[#8B7355] dark:hover:text-[#C4A97D] hover:bg-white/50 dark:hover:bg-gray-800/50' }}">
-                        Home
-                    </a>
-
-                    @guest
-                        <a href="{{ route('login') }}"
-                            class="relative px-4 py-2 text-sm font-medium rounded-full transition
-                    {{ request()->is('login') ? 'text-[#6F5430] dark:text-[#C4A97D] bg-white/60 dark:bg-gray-800/60 ring-1 ring-black/5 dark:ring-white/10' : 'text-gray-700 dark:text-gray-300 hover:text-[#8B7355] dark:hover:text-[#C4A97D] hover:bg-white/50 dark:hover:bg-gray-800/50' }}">
-                            Login
-                        </a>
-
-                        <a href="{{ route('register') }}"
-                            class="relative px-4 py-2 text-sm font-medium rounded-full transition
-                    {{ request()->is('register') ? 'text-[#6F5430] dark:text-[#C4A97D] bg-white/60 dark:bg-gray-800/60 ring-1 ring-black/5 dark:ring-white/10' : 'text-gray-700 dark:text-gray-300 hover:text-[#8B7355] dark:hover:text-[#C4A97D] hover:bg-white/50 dark:hover:bg-gray-800/50' }}">
-                            Register
-                        </a>
-
-                        <a href="{{ route('register.business') }}"
-                            class="booking-btn ml-3 px-6 py-2.5 text-sm font-semibold text-white rounded-full transition-all duration-300 shadow-lg hover:shadow-xl active:translate-y-0.5">
-                            Join as a Partner
-                        </a>
-                    @else
-                        @role('customer')
-                            <div class="flex items-center gap-3">
-                                <div class="flex items-center gap-1">
-                                    <button type="button" onclick="openAppointmentsModal()" aria-haspopup="dialog"
-                                        class="relative flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-[#8B7355] dark:hover:text-[#C4A97D]">
-                                        My Appointments
-                                        <span id="myAppointmentsBadge"
-                                            class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] items-center justify-center px-1 text-[10px] font-bold text-white bg-red-500 rounded-full ring-2 ring-[#F6EFE6] dark:ring-gray-900">
-                                            0
-                                        </span>
-                                    </button>
-                                    <button type="button" onclick="openScheduleModal()" aria-haspopup="dialog"
-                                        class="flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-[#8B7355] dark:hover:text-[#C4A97D]">
-                                        My Schedule
-                                    </button>
-                                </div>
-
-                                <div class="relative" id="profileDropdownWrapper">
-                                    <button type="button" id="profileDropdownBtn"
-                                        class="flex items-center gap-2 px-3 py-2 transition rounded-full hover:bg-white/60 dark:hover:bg-gray-800/60 ring-1 ring-black/5 dark:ring-white/10">
-                                        @if (auth()->user()?->profilePhotoUrl())
-                                            <img src="{{ auth()->user()->profilePhotoUrl() }}" alt=""
-                                                class="object-cover w-8 h-8 rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/10">
-                                        @else
-                                            <div
-                                                class="flex items-center justify-center w-8 h-8 bg-[#8B7355] text-white rounded-full text-xs font-semibold leading-none shrink-0">
-                                                {{ strtoupper(substr(auth()->user()?->name ?? 'Guest', 0, 1)) }}
-                                            </div>
-                                        @endif
-                                        <i class="fa-solid fa-chevron-down text-[10px] text-gray-400 transition-transform duration-200"
-                                            id="profileChevron"></i>
-                                    </button>
-
-                                    <div id="profileDropdownMenu"
-                                        class="absolute right-0 z-50 hidden w-48 mt-2 overflow-hidden bg-white shadow-xl dark:bg-gray-800 rounded-2xl ring-1 ring-black/10 dark:ring-white/10">
-                                        <div
-                                            class="px-4 py-3 border-b border-black/5 dark:border-white/10 bg-[#F6EFE6]/60 dark:bg-gray-900/40">
-                                            <p data-account-name class="text-xs font-semibold text-[#3C2F23] dark:text-white truncate">
-                                                {{ auth()->user()?->name ?? 'Guest' }}</p>
-                                            <p class="text-[11px] text-gray-400 truncate">{{ auth()->user()?->email ?? '' }}
-                                            </p>
-                                        </div>
-                                        <div class="py-1">
-                                            <button type="button" onclick="closeProfileDropdown(); openProfileModal();"
-                                                class="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-[#F6EFE6] dark:hover:bg-gray-700 transition">
-                                                <i class="fa-solid fa-user text-[#8B7355] w-4"></i>
-                                                Profile
-                                            </button>
-                                            <button type="button" onclick="closeProfileDropdown(); openLogoutModal();"
-                                                class="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition">
-                                                <i class="w-4 fa-solid fa-right-from-bracket"></i>
-                                                Logout
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        @endrole
-                    @endguest
-                </div>
-
-                <div class="md:hidden">
-                    <button type="button" id="mobile-menu-button"
-                        class="relative p-2 text-gray-700 transition-colors duration-200 dark:text-gray-300 rounded-xl hover:bg-white/60 dark:hover:bg-gray-800/60 ring-1 ring-black/5 dark:ring-white/10">
-                        <i class="text-xl fas fa-bars"></i>
-                    </button>
-                </div>
-            </div>
-        </div>
-
-        <div id="mobile-menu"
-            class="hidden bg-[#F6EFE6]/95 dark:bg-gray-900/95 border-t border-black/10 dark:border-white/10 shadow-lg md:hidden">
-            <div class="px-3 pt-3 pb-5 space-y-2">
-                <a href="{{ url('/') }}"
-                    class="block px-4 py-3 rounded-xl text-sm font-medium transition
-               {{ request()->is('/') ? 'bg-white/70 dark:bg-gray-800/70 text-[#6F5430] dark:text-[#C4A97D] ring-1 ring-black/5 dark:ring-white/10' : 'text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-gray-800/60' }}">
-                    Home
-                </a>
-                @guest
-                    <a href="{{ route('login') }}"
-                        class="block px-4 py-3 text-base font-medium text-gray-700 dark:text-gray-300 rounded-xl hover:bg-white/60 dark:hover:bg-gray-800/60">Login</a>
-                    <a href="{{ route('register') }}"
-                        class="block px-4 py-3 text-base font-medium text-gray-700 dark:text-gray-300 rounded-xl hover:bg-white/60 dark:hover:bg-gray-800/60">Register</a>
-                    <a href="{{ route('register.business') }}"
-                        class="block px-4 py-3 text-base font-medium text-gray-700 dark:text-gray-300 rounded-xl hover:bg-white/60 dark:hover:bg-gray-800/60">Join
-                        as a Partner</a>
-                @else
-                    @role('customer')
-                        <button type="button" onclick="openAppointmentsModal()" aria-haspopup="dialog"
-                            class="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-[#8B7355] dark:hover:text-[#C4A97D]">
-                            My Appointments
-                            <span id="myAppointmentsBadgeMobile"
-                                class="hidden items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-red-500 rounded-full">
-                                0
-                            </span>
-                        </button>
-                        <button type="button" onclick="openScheduleModal()" aria-haspopup="dialog"
-                            class="flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-[#8B7355] dark:hover:text-[#C4A97D]">My
-                            Schedule</button>
-                        <button type="button" onclick="openProfileModal();" aria-haspopup="dialog"
-                            class="flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-[#8B7355] dark:hover:text-[#C4A97D]">Profile</button>
-                        <button type="button" onclick="openLogoutModal()"
-                            class="flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-[#8B7355] dark:hover:text-[#C4A97D]">
-                            Logout
-                        </button>
-                    @endrole
-                @endguest
-            </div>
-        </div>
-    </nav>
+    @include('partials.landing.nav')
 
     <main class="pt-20">
         <section class="relative overflow-hidden">
@@ -650,52 +489,7 @@
             </div>
         </div>
 
-        <!-- ================= LOGOUT CONFIRMATION MODAL ================= -->
-        <div id="logoutModal" class="fixed inset-0 z-[145] hidden flex items-center justify-center p-4">
-            <div class="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onclick="closeLogoutModal()"></div>
-            <div class="relative w-[80%] max-w-sm">
-                <div
-                    class="overflow-hidden bg-white shadow-2xl dark:bg-gray-800 rounded-3xl ring-1 ring-black/10 dark:ring-white/10">
-                    <div
-                        class="flex items-center justify-between px-6 py-4 border-b border-black/5 dark:border-white/10">
-                        <h3 class="text-lg font-semibold text-[#3C2F23] dark:text-white">Confirm Logout</h3>
-                        <button type="button" onclick="closeLogoutModal()"
-                            class="flex items-center justify-center w-10 h-10 transition rounded-xl hover:bg-black/5 dark:hover:bg-white/10">
-                            <i class="text-lg text-gray-700 dark:text-gray-300 fa-solid fa-xmark"></i>
-                        </button>
-                    </div>
-
-                    <div class="p-6">
-                        <div class="flex items-start gap-4">
-                            <div
-                                class="flex items-center justify-center flex-shrink-0 w-12 h-12 bg-red-100 rounded-full dark:bg-red-900/30">
-                                <i class="text-xl text-red-600 dark:text-red-400 fa-solid fa-right-from-bracket"></i>
-                            </div>
-                            <div>
-                                <h4 class="font-semibold text-[#3C2F23] dark:text-white">Are you sure?</h4>
-                                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                                    You will be logged out of your account and redirected to the home page.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="flex gap-2 px-6 pb-6">
-                        <button type="button" onclick="closeLogoutModal()"
-                            class="flex-1 py-2.5 rounded-xl text-sm font-semibold text-[#8B7355] dark:text-[#C4A97D] border border-[#8B7355] dark:border-[#C4A97D] hover:bg-[#F6EFE6] dark:hover:bg-gray-700 transition">
-                            Cancel
-                        </button>
-                        <form method="POST" action="{{ route('logout') }}" class="flex-1">
-                            @csrf
-                            <button type="submit"
-                                class="w-full py-2.5 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition">
-                                Yes, Logout
-                            </button>
-                        </form>
-                    </div>
-                </div>
-            </div>
-        </div>
+        @include('partials.landing.logout-modal')
 
         <!-- ================= BOOKING DETAILS (sheet on phones, dialog from sm) =================
              One panel, two views: details and the reschedule form (UI rework Phase 1).
@@ -828,6 +622,24 @@
                                 <p id="detailTherapistPlain" class="mt-0.5 text-sm font-semibold text-[#3C2F23] dark:text-white"></p>
                             </div>
 
+                            <!-- Customer cancellation (Nov 2026): what cancelling now would cost.
+                                 Always visible while a cancel is possible, so phones see it too
+                                 (no hover tooltips). Filled by renderDetailCancel() in welcome.js. -->
+                            <p id="detailCancelNote" class="hidden items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
+                                <i id="detailCancelNoteIcon" class="mt-0.5 fa-solid fa-circle-info text-[#8B7355] dark:text-[#C4A97D]" aria-hidden="true"></i>
+                                <span id="detailCancelNoteText"></span>
+                            </p>
+
+                            <!-- Cancelled: who cancelled and where the refund stands -->
+                            <div id="detailCancelled" class="hidden p-4 space-y-1.5 rounded-2xl bg-gray-50 ring-1 ring-gray-200 dark:bg-gray-900/40 dark:ring-gray-700">
+                                <p id="detailCancelledTitle" class="text-sm font-semibold text-[#3C2F23] dark:text-white"></p>
+                                <p id="detailCancelledRefund" class="hidden items-start gap-2 text-sm">
+                                    <i id="detailCancelledRefundIcon" class="mt-0.5 fa-solid" aria-hidden="true"></i>
+                                    <span id="detailCancelledRefundText"></span>
+                                </p>
+                                <p id="detailCancelledKept" class="hidden text-sm text-gray-600 dark:text-gray-300"></p>
+                            </div>
+
                             <!-- Started or ended: say how to change it instead of offering a button -->
                             <p id="detailRescheduleClosed" class="hidden text-sm text-gray-600 dark:text-gray-300">
                                 Need to change this appointment? Please call the branch<span id="detailRescheduleClosedPhone"></span>.
@@ -877,15 +689,80 @@
                                 <span id="rescheduleErrorText"></span>
                             </div>
                         </div>
+
+                        <!-- ===== View 3: cancel confirmation (customer cancellation, Nov 2026) =====
+                             Shows the money before anything happens. Backdrop clicks don't close
+                             this view (same as the reschedule form). -->
+                        <div id="bdCancelView" class="hidden px-4 py-5 space-y-5 sm:px-6">
+                            <div class="p-3 rounded-2xl bg-[#F6EFE6]/70 dark:bg-gray-900/40">
+                                <p class="text-xs font-medium text-gray-600 dark:text-gray-400">Booking</p>
+                                <p id="cancelBookingSummary" class="mt-0.5 text-sm font-semibold text-[#3C2F23] dark:text-white"></p>
+                            </div>
+
+                            <p id="cancelExplain" class="text-sm text-gray-600 dark:text-gray-300"></p>
+
+                            <dl class="p-4 space-y-2 text-sm border border-[#E8DDD0] dark:border-gray-700 rounded-2xl bg-[#FDFAF6] dark:bg-gray-900/40">
+                                <div class="flex justify-between gap-3">
+                                    <dt class="text-gray-600 dark:text-gray-400">You paid</dt>
+                                    <dd id="cancelPaid" class="font-medium text-[#3C2F23] dark:text-white"></dd>
+                                </div>
+                                <div id="cancelKeptRow" class="flex justify-between gap-3">
+                                    <dt class="text-gray-600 dark:text-gray-400">Reservation fee kept</dt>
+                                    <dd id="cancelKept" class="font-medium text-[#3C2F23] dark:text-white"></dd>
+                                </div>
+                                <div class="flex justify-between gap-3 pt-2 border-t border-black/5 dark:border-white/10">
+                                    <dt class="font-semibold text-[#3C2F23] dark:text-white">You'll get back</dt>
+                                    <dd id="cancelRefund" class="font-semibold text-[#6F5430] dark:text-[#C4A97D]"></dd>
+                                </div>
+                            </dl>
+
+                            <p id="cancelRefundHow" class="text-xs text-gray-600 dark:text-gray-400">
+                                Levictas sends refunds back to you, usually to the e-wallet you paid with. You can follow it on this booking in My Appointments.
+                            </p>
+
+                            <div>
+                                <label for="cancelReason" class="block text-sm font-medium text-[#3C2F23] dark:text-gray-100">
+                                    Reason <span class="font-normal text-gray-600 dark:text-gray-400">(optional)</span>
+                                </label>
+                                <textarea id="cancelReason" rows="3" maxlength="500" placeholder="I booked the wrong day."
+                                    class="w-full mt-1.5 text-sm resize-none rounded-xl border-black/15 text-[#3C2F23] placeholder:text-gray-400 dark:border-white/15 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-500 focus:border-[#8B7355] focus:ring-2 focus:ring-[#8B7355]/30 dark:focus:border-[#C4A97D] dark:focus:ring-[#C4A97D]/30"></textarea>
+                            </div>
+
+                            <div id="cancelError" role="alert"
+                                class="hidden p-3 text-sm text-red-700 dark:text-red-300 rounded-2xl bg-red-50 dark:bg-red-900/20 ring-1 ring-red-200 dark:ring-red-800">
+                                <i class="mr-1 fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                                <span id="cancelErrorText"></span>
+                            </div>
+                        </div>
                     </div>
 
-                    <!-- Footer: one action per view -->
+                    <!-- Footer: the details view has Request reschedule and Cancel booking side by
+                         side; each form view has its own actions. Cancelling is a status change, not
+                         a delete, so it is outlined amber with fa-ban (design language §7). -->
                     <div id="bdFooter" class="bd-footer px-4 pt-3 border-t shrink-0 sm:px-6 border-black/5 dark:border-white/10">
+                        <div id="bdDetailActions" class="flex gap-2">
                         <button type="button" id="openRescheduleBtn" onclick="openRescheduleModal()"
-                            class="inline-flex items-center justify-center w-full gap-2 min-h-[48px] px-4 text-sm font-semibold text-white transition shadow-md rounded-xl booking-btn hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D] dark:focus-visible:ring-offset-gray-800">
+                            class="inline-flex items-center justify-center flex-[2] w-full gap-2 min-h-[48px] px-4 text-sm font-semibold text-white transition shadow-md rounded-xl booking-btn hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D] dark:focus-visible:ring-offset-gray-800">
                             <i class="fa-solid fa-calendar-days" aria-hidden="true"></i>
                             Request reschedule
                         </button>
+                        <button type="button" id="openCancelBtn" onclick="openCancelView()"
+                            class="hidden items-center justify-center flex-1 w-full gap-2 min-h-[48px] px-4 text-sm font-semibold transition bg-white border rounded-xl text-amber-800 border-amber-300 hover:bg-amber-50 dark:bg-gray-800 dark:text-amber-300 dark:border-amber-700 dark:hover:bg-amber-900/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D] dark:focus-visible:ring-offset-gray-800">
+                            <i class="fa-solid fa-ban" aria-hidden="true"></i>
+                            Cancel booking
+                        </button>
+                        </div>
+                        <div id="bdCancelActions" class="hidden gap-2">
+                            <button type="button" onclick="closeCancelView()"
+                                class="inline-flex items-center justify-center flex-1 min-h-[48px] px-4 text-sm font-semibold transition bg-white border rounded-xl text-gray-700 border-gray-300 hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D]">
+                                Keep booking
+                            </button>
+                            <button type="button" id="cancelSubmitBtn" onclick="submitCancelBooking()"
+                                class="inline-flex items-center justify-center flex-1 gap-2 min-h-[48px] px-4 text-sm font-semibold text-white transition shadow-md rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-amber-700 dark:focus-visible:ring-offset-gray-800">
+                                <i class="fa-solid fa-ban" aria-hidden="true"></i>
+                                <span>Cancel booking</span>
+                            </button>
+                        </div>
                         <button type="button" id="rescheduleSubmitBtn" onclick="submitRescheduleRequest()"
                             class="hidden items-center justify-center w-full gap-2 min-h-[48px] px-4 text-sm font-semibold text-white transition shadow-md rounded-xl booking-btn hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D] dark:focus-visible:ring-offset-gray-800">
                             <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
@@ -1012,6 +889,7 @@
                                             'branch_id' => $branch->id,
                                             'branch_name' => $branch->name,
                                             'branch_location' => $branch->location ?? '',
+                                            'branch_tag' => \App\Services\Landing\PublicBranches::cardTag($branch->name, $spa->branches->count()),
                                             'desc' => $profile->description ?? '',
                                             'price_note' => $lowestPrice ? number_format($lowestPrice, 2) : null,
                                             'photos' => $photos,
@@ -1044,6 +922,7 @@
                                             <div
                                                 class="absolute inset-0 bg-gradient-to-t from-black/40 via-black/0 to-transparent">
                                             </div>
+                                            @include('partials.spa-card-branch-tag', ['tag' => $spaPayload['branch_tag'] ?? null])
                                             <div
                                                 class="absolute top-3 left-3 flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#6F5430]/90 text-white text-[11px] font-semibold backdrop-blur-sm">
                                                 <i class="fa-solid fa-star text-[#F5C842] text-[10px]"></i>
@@ -1228,6 +1107,7 @@
                                                         'branch_id' => $branch->id,
                                                         'branch_name' => $branch->name,
                                                         'branch_location' => $branch->location ?? '',
+                                                        'branch_tag' => \App\Services\Landing\PublicBranches::cardTag($branch->name, $spa->branches->count()),
                                                         'desc' => $profile->description ?? '',
                                                         'price_note' => $lowestPrice
                                                             ? number_format($lowestPrice, 2)
@@ -1263,6 +1143,7 @@
                                                         <div
                                                             class="absolute inset-0 bg-gradient-to-t from-black/35 via-black/0 to-transparent">
                                                         </div>
+                                                        @include('partials.spa-card-branch-tag', ['tag' => $spaPayload['branch_tag'] ?? null])
                                                         <div
                                                             class="absolute top-3 left-3 flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/80 dark:bg-gray-900/70 text-[#6F5430] dark:text-[#C4A97D] text-[11px] font-semibold backdrop-blur-sm ring-1 ring-black/5 dark:ring-white/10">
                                                             <i
@@ -1357,31 +1238,23 @@
                                         <h3
                                             class="text-lg font-semibold font-['Playfair_Display'] text-[#3C2F23] dark:text-white">
                                             No spas listed yet</h3>
-                                        <p class="max-w-xs mt-2 text-sm text-center text-gray-500 dark:text-gray-400">
-                                            Be the first to list your spa and reach customers looking for wellness
-                                            experiences.
-                                        </p>
-                                        @auth
-                                            @role('customer')
-                                                <button type="button" onclick="openBusinessInfo()"
-                                                    class="inline-flex items-center gap-2 mt-6 px-6 py-2.5 text-sm font-semibold text-white rounded-xl booking-btn shadow-md hover:shadow-lg transition active:translate-y-0.5">
-                                                    <i class="text-xs fa-solid fa-plus"></i>
-                                                    List Your Spa
-                                                </button>
-                                            @else
-                                                <a href="{{ route('register.business') }}"
-                                                    class="inline-flex items-center gap-2 mt-6 px-6 py-2.5 text-sm font-semibold text-white rounded-xl booking-btn shadow-md hover:shadow-lg transition active:translate-y-0.5">
-                                                    <i class="text-xs fa-solid fa-plus"></i>
-                                                    List Your Spa
-                                                </a>
-                                            @endrole
+                                        {{-- Listing a spa needs a business account, so customers get no
+                                             sign-up prompt here (landing footer Phase 1, D7 / Q4-A). --}}
+                                        @role('customer')
+                                            <p class="max-w-xs mt-2 text-sm text-center text-gray-500 dark:text-gray-400">
+                                                New spas are joining Levictas. Check back soon.
+                                            </p>
                                         @else
+                                            <p class="max-w-xs mt-2 text-sm text-center text-gray-500 dark:text-gray-400">
+                                                Be the first to list your spa and reach customers looking for wellness
+                                                experiences.
+                                            </p>
                                             <a href="{{ route('register.business') }}"
                                                 class="inline-flex items-center gap-2 mt-6 px-6 py-2.5 text-sm font-semibold text-white rounded-xl booking-btn shadow-md hover:shadow-lg transition active:translate-y-0.5">
                                                 <i class="text-xs fa-solid fa-plus"></i>
                                                 List Your Spa
                                             </a>
-                                        @endauth
+                                        @endrole
                                     @endif
                                 </div>
                             @endif
@@ -1445,6 +1318,7 @@
                                 <div
                                     class="absolute inset-0 bg-gradient-to-t from-black/40 via-black/0 to-transparent">
                                 </div>
+                                @include('partials.spa-card-branch-tag', ['tag' => $item['branch_tag'] ?? null])
                                 <div
                                     class="absolute top-3 left-3 flex items-center gap-1 px-2.5 py-1 rounded-full {{ $item['is_featured'] ? 'bg-[#6F5430]/90 text-white' : 'bg-white/80 dark:bg-gray-900/70 text-[#6F5430] dark:text-[#C4A97D] ring-1 ring-black/5 dark:ring-white/10' }} text-[11px] font-semibold backdrop-blur-sm">
                                     <i
@@ -1523,168 +1397,234 @@
             </div>
         </div>
 
-        <!-- ================= SPA MODAL ================= -->
-        <div id="spaModal" class="fixed inset-0 z-[100] hidden">
-            <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" data-close-spa-modal></div>
-            <div class="relative mx-auto w-[92%] max-w-5xl mt-8 mb-8">
-                <div
-                    class="overflow-hidden bg-white dark:bg-gray-800 shadow-2xl rounded-3xl flex flex-col max-h-[90vh]">
-                    <div
-                        class="sticky top-0 z-10 flex items-center justify-between px-6 py-4 border-b bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm border-black/5 dark:border-white/10">
-                        <div>
-                            <h3 id="spaModalName"
-                                class="text-2xl font-['Playfair_Display'] font-bold tracking-tight text-[#3C2F23] dark:text-white">
-                                Spa Name</h3>
-                            <div class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400 mt-1">
-                                <span
-                                    class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F6EFE6] dark:bg-gray-700 text-[#6F5430] dark:text-[#C4A97D] text-xs font-semibold ring-1 ring-[#8B7355]/20 dark:ring-[#C4A97D]/20">
-                                    <i class="fa-solid fa-star text-[#D2A85B] text-[10px]"></i>
-                                    <span id="spaModalTag">Featured Spa</span>
-                                </span>
-                                <span class="text-gray-300 dark:text-gray-600">·</span>
-                                <i class="fa-solid fa-location-dot text-[#8B7355] dark:text-[#C4A97D] text-xs"></i>
-                                <span id="spaModalAddressSummary"
-                                    class="font-medium text-[#6F5430] dark:text-[#C4A97D] underline underline-offset-2 decoration-dotted">Location</span>
-                                <button type="button" id="spaModalRating" onclick="openReviewsModalFromSpa()"
-                                    class="items-center hidden gap-1 hover:underline underline-offset-2">
-                                    <span class="text-gray-300 dark:text-gray-600">·</span>
-                                    <i class="fa-solid fa-star text-[#D2A85B] text-xs"></i>
-                                    <span id="spaModalRatingValue"
-                                        class="font-medium text-[#3C2F23] dark:text-white"></span>
-                                    <span id="spaModalRatingCount" class="text-gray-400"></span>
-                                </button>
-                            </div>
-                            {{-- D11: business-verified badge + owner's name (filled by openSpaModal). --}}
-                            <div id="spaModalOwnerRow" class="flex-wrap items-center hidden gap-2 mt-2 text-xs text-gray-500 dark:text-gray-400">
-                                <span id="spaModalBusinessVerified"
-                                    title="Levictas checked this spa's business documents."
-                                    class="hidden items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                                    <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Business verified
-                                </span>
-                                <span id="spaModalOwner" class="hidden">
-                                    Owned by <span id="spaModalOwnerName" class="font-medium text-[#3C2F23] dark:text-gray-200"></span>
-                                </span>
-                            </div>
-                        </div>
-                        <button data-close-spa-modal
-                            class="flex items-center justify-center w-9 h-9 text-gray-500 dark:text-gray-400 transition rounded-xl hover:bg-[#F6EFE6] dark:hover:bg-gray-700 hover:text-[#3C2F23] dark:hover:text-white ring-1 ring-black/5 dark:ring-white/10">
-                            <i class="fa-solid fa-xmark"></i>
+        <!-- ================= SPA MODAL (sheet on phones, dialog from sm) =================
+             Spa modal rework (Nov 2026). Same shell as #bookingDetailsModal, with the
+             business-side tokens: rounded-2xl panel, shadow-xl, 44px controls,
+             emerald for status, text-base section headings. Customer colours stay.
+             The header holds only the name and Close; tag, verified badge, rating
+             and location sit under the photos. A footer bar keeps the price and
+             Reserve on screen at every size (from md the photos push a sidebar
+             button below the fold, so the bar replaced it).
+             Online-booking state is the data-can-book attribute (rules in
+             landing.css), so both Reserve buttons and both notes follow one value.
+             Filled by openSpaModal() in welcome.js. -->
+        <div id="spaModal" class="fixed inset-0 z-[100] hidden" role="dialog" aria-modal="true"
+            aria-labelledby="spaModalName" data-can-book="true">
+            <div class="absolute inset-0 bg-black/55 backdrop-blur-[2px]" data-close-spa-modal></div>
+            <div class="absolute inset-x-0 bottom-0 pointer-events-none sm:inset-0 sm:flex sm:items-center sm:justify-center sm:p-4">
+                <div id="spaPanel"
+                    class="spa-panel pointer-events-auto flex flex-col w-full sm:max-w-5xl overflow-hidden bg-white dark:bg-gray-800 shadow-xl rounded-t-2xl sm:rounded-2xl ring-1 ring-black/10 dark:ring-white/10">
+
+                    <!-- Header: name + close only -->
+                    <div class="flex items-center gap-2 px-4 py-2 border-b border-gray-200 shrink-0 sm:px-6 dark:border-gray-700">
+                        <h2 id="spaModalName" tabindex="-1"
+                            class="flex-1 min-w-0 truncate text-xl sm:text-2xl font-semibold font-['Playfair_Display'] text-[#3C2F23] dark:text-white focus:outline-none">
+                            Spa</h2>
+                        <button type="button" data-close-spa-modal aria-label="Close"
+                            class="flex items-center justify-center -mr-2 w-11 h-11 shrink-0 transition rounded-xl text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D]">
+                            <i class="text-lg fa-solid fa-xmark" aria-hidden="true"></i>
                         </button>
                     </div>
-                    <div class="overflow-y-auto">
-                        <div class="p-6">
+
+                    <!-- Scrolling body -->
+                    <div id="spaBody" class="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+                        <div class="px-4 pt-4 sm:px-6 sm:pt-5">
                             {{-- Photo grid is built entirely by welcome.js's renderSpaPhotoGrid(),
                              because its shape depends on how many photos the branch actually
                              uploaded (1-5). Styling lives in the .spa-photo-* plain-CSS rules
-                             in the <style> block below rather than Tailwind utilities, since
-                             Tailwind's content scan does not reach welcome.js. --}}
+                             in the <style> block below, since Tailwind's content scan does
+                             not reach welcome.js. --}}
                             <div id="spaModalPhotoGrid" class="spa-photo-grid" data-count="0"></div>
-                        </div>
-                        <div class="grid gap-8 px-6 pb-8 md:grid-cols-3">
-                            <div class="space-y-7 md:col-span-2">
-                                <div>
-                                    <h4
-                                        class="mb-2 text-xl font-['Playfair_Display'] font-semibold text-[#3C2F23] dark:text-white">
-                                        About this spa</h4>
-                                    <p id="spaModalDesc"
-                                        class="text-sm leading-relaxed text-gray-600 dark:text-gray-400"></p>
-                                </div>
-                                <div id="spaModalHiring"
-                                    class="hidden p-4 rounded-2xl bg-green-50 dark:bg-green-900/20 ring-1 ring-green-200 dark:ring-green-800">
-                                    <div class="flex items-center gap-2">
-                                        <i
-                                            class="text-sm text-green-600 dark:text-green-400 fa-solid fa-briefcase"></i>
-                                        <p class="text-sm font-semibold text-green-700 dark:text-green-300">We're
-                                            Hiring</p>
-                                    </div>
-                                    <p id="spaModalHiringNote"
-                                        class="mt-1 text-sm text-green-700/90 dark:text-green-300/80"></p>
-                                </div>
-                                <hr class="border-[#E8DDD0] dark:border-gray-700">
-                                <div>
-                                    <h4
-                                        class="mb-4 text-xl font-['Playfair_Display'] font-semibold text-[#3C2F23] dark:text-white">
-                                        What this place offers</h4>
-                                    <div id="spaModalAmenities">
-                                        <p class="text-sm italic text-gray-400 dark:text-gray-500">No amenities listed
-                                            yet.</p>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="md:col-span-1">
-                                <div
-                                    class="sticky top-4 p-5 space-y-3 border border-[#E8DDD0] dark:border-gray-700 shadow-sm rounded-2xl bg-[#FDFAF6] dark:bg-gray-900/40">
-                                    <div
-                                        class="flex items-start gap-3 p-3 rounded-xl bg-[#F6EFE6]/60 dark:bg-gray-700/50">
-                                        <div
-                                            class="flex items-center justify-center w-8 h-8 rounded-lg bg-white dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 flex-shrink-0 mt-0.5">
-                                            <i
-                                                class="fa-solid fa-location-dot text-[#8B7355] dark:text-[#C4A97D] text-sm"></i>
-                                        </div>
-                                        <div>
-                                            <p
-                                                class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">
-                                                Address</p>
-                                            <p id="spaModalAddress"
-                                                class="mt-0.5 text-sm text-[#3C2F23] dark:text-gray-200 leading-snug">
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <div
-                                        class="flex items-start gap-3 p-3 rounded-xl bg-[#F6EFE6]/60 dark:bg-gray-700/50">
-                                        <div
-                                            class="flex items-center justify-center w-8 h-8 rounded-lg bg-white dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 flex-shrink-0 mt-0.5">
-                                            <i
-                                                class="fa-solid fa-phone text-[#8B7355] dark:text-[#C4A97D] text-sm"></i>
-                                        </div>
-                                        <div>
-                                            <p
-                                                class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">
-                                                Contact</p>
-                                            <p id="spaModalPhone"
-                                                class="mt-0.5 text-sm text-[#3C2F23] dark:text-gray-200"></p>
-                                        </div>
-                                    </div>
-                                    <div
-                                        class="flex items-start gap-3 p-3 rounded-xl bg-[#F6EFE6]/60 dark:bg-gray-700/50">
-                                        <div
-                                            class="flex items-center justify-center w-8 h-8 rounded-lg bg-white dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 flex-shrink-0 mt-0.5">
-                                            <i class="fa-solid fa-tag text-[#8B7355] dark:text-[#C4A97D] text-sm"></i>
-                                        </div>
-                                        <div>
-                                            <p
-                                                class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">
-                                                Price</p>
-                                            <p id="spaModalPrice"
-                                                class="mt-0.5 text-sm font-semibold text-[#6F5430] dark:text-[#C4A97D]">
-                                            </p>
-                                        </div>
-                                    </div>
-                                    {{-- Leaflet/OSM tiles can't be themed via CSS; dimming overlay
-                                     keeps the map readable against the dark sidebar without
-                                     blocking interaction (pointer-events-none). --}}
-                                    <div class="relative">
-                                        <div id="spaModalMap"
-                                            class="w-full h-[170px] rounded-xl border border-[#E8DDD0] dark:border-gray-700 bg-[#F6EFE6] dark:bg-gray-700 overflow-hidden shadow-inner">
-                                        </div>
-                                        <div
-                                            class="absolute inset-0 hidden pointer-events-none dark:block rounded-xl bg-gray-900/30 mix-blend-multiply">
-                                        </div>
-                                    </div>
-                                    <button type="button" id="openBookingModalBtn"
-                                        class="flex items-center justify-center w-full gap-2 py-3 mt-1 text-sm font-semibold text-white transition rounded-xl booking-btn shadow-md hover:shadow-lg active:translate-y-0.5">
-                                        <i class="fa-solid fa-calendar-check"></i>
-                                        Reserve An Appointment
+
+                            <!-- Summary: tag, verified, rating, location, owner -->
+                            <div class="mt-4 space-y-2">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span
+                                        class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-[#F6EFE6] text-[#6F5430] ring-1 ring-[#8B7355]/20 dark:bg-[#C4A97D]/10 dark:text-[#C4A97D] dark:ring-[#C4A97D]/20">
+                                        <i class="fa-solid fa-star text-[#D2A85B] text-[10px]" aria-hidden="true"></i>
+                                        <span id="spaModalTag">Featured Spa</span>
+                                    </span>
+                                    {{-- D11: business-verified badge (filled by renderSpaOwner). --}}
+                                    <span id="spaModalBusinessVerified"
+                                        title="Levictas checked this spa's business documents."
+                                        class="hidden items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                        <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Business verified
+                                    </span>
+                                    <button type="button" id="spaModalRating" onclick="openReviewsModalFromSpa()"
+                                        class="hidden items-center gap-1.5 min-h-[44px] -my-1 px-3 text-sm transition border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D]">
+                                        <i class="fa-solid fa-star text-[#D2A85B] text-xs" aria-hidden="true"></i>
+                                        <span id="spaModalRatingValue" class="font-semibold text-[#3C2F23] dark:text-white"></span>
+                                        <span id="spaModalRatingCount" class="text-gray-500 dark:text-gray-400"></span>
+                                        <i class="text-[10px] text-gray-400 fa-solid fa-chevron-right" aria-hidden="true"></i>
                                     </button>
+                                </div>
+                                <p class="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
+                                    <i class="fa-solid fa-location-dot mt-0.5 text-[#8B7355] dark:text-[#C4A97D]" aria-hidden="true"></i>
+                                    <span id="spaModalAddressSummary">Location</span>
+                                </p>
+                                <p id="spaModalOwner" class="hidden text-sm text-gray-500 dark:text-gray-400">
+                                    Owned by <span id="spaModalOwnerName" class="font-medium text-[#3C2F23] dark:text-gray-200"></span>
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="grid gap-6 px-4 py-5 sm:px-6 md:grid-cols-3 md:gap-8 md:pb-6">
+                            <div class="space-y-6 md:col-span-2">
+                                <section aria-labelledby="spaAboutTitle">
+                                    <h3 id="spaAboutTitle" class="text-base font-semibold text-[#3C2F23] dark:text-white">About this spa</h3>
+                                    <p id="spaModalDesc" class="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-300"></p>
+                                </section>
+
+                                {{-- Open job openings, each with Apply (staff scheduling & hiring Phase 5, Q4 A).
+                                 Emerald semantic-tinted card (design language §8). --}}
+                                <section id="spaModalHiring" aria-labelledby="spaHiringTitle"
+                                    class="hidden p-4 border border-emerald-200 rounded-2xl bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-900/10">
+                                    <h3 id="spaHiringTitle" class="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+                                        <i class="fa-solid fa-briefcase" aria-hidden="true"></i> We're hiring
+                                    </h3>
+                                    <p id="spaModalHiringNote" class="mt-1 text-sm text-emerald-800 dark:text-emerald-300/90"></p>
+                                    <ul id="spaModalOpenings" class="mt-3 space-y-2"></ul>
+                                </section>
+
+                                <section aria-labelledby="spaAmenitiesTitle" class="pt-6 border-t border-gray-200 dark:border-gray-700">
+                                    <h3 id="spaAmenitiesTitle" class="text-base font-semibold text-[#3C2F23] dark:text-white">What this place offers</h3>
+                                    <div id="spaModalAmenities" class="mt-3">
+                                        <p class="text-sm text-gray-500 dark:text-gray-400">No amenities listed yet.</p>
+                                    </div>
+                                </section>
+                            </div>
+
+                            <!-- Details card: address, contact, price, map, booking note -->
+                            <aside class="md:col-span-1 md:self-start md:sticky md:top-5" aria-label="Spa details">
+                                <div class="p-4 space-y-4 bg-white border border-gray-200 shadow-sm sm:p-5 rounded-2xl dark:bg-gray-800 dark:border-gray-700">
+                                    <div class="flex items-start gap-3">
+                                        <span class="flex items-center justify-center w-9 h-9 shrink-0 rounded-xl bg-[#F6EFE6] text-[#8B7355] dark:bg-[#C4A97D]/10 dark:text-[#C4A97D]">
+                                            <i class="text-sm fa-solid fa-location-dot" aria-hidden="true"></i>
+                                        </span>
+                                        <div class="min-w-0">
+                                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">Address</p>
+                                            <p id="spaModalAddress" class="mt-0.5 text-sm leading-snug text-[#3C2F23] dark:text-gray-100 break-words"></p>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-start gap-3">
+                                        <span class="flex items-center justify-center w-9 h-9 shrink-0 rounded-xl bg-[#F6EFE6] text-[#8B7355] dark:bg-[#C4A97D]/10 dark:text-[#C4A97D]">
+                                            <i class="text-sm fa-solid fa-phone" aria-hidden="true"></i>
+                                        </span>
+                                        <div class="min-w-0">
+                                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">Contact</p>
+                                            <p id="spaModalPhone" class="mt-0.5 text-sm text-[#3C2F23] dark:text-gray-100 break-words"></p>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-start gap-3">
+                                        <span class="flex items-center justify-center w-9 h-9 shrink-0 rounded-xl bg-[#F6EFE6] text-[#8B7355] dark:bg-[#C4A97D]/10 dark:text-[#C4A97D]">
+                                            <i class="text-sm fa-solid fa-tag" aria-hidden="true"></i>
+                                        </span>
+                                        <div class="min-w-0">
+                                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">Price</p>
+                                            <p id="spaModalPrice" class="mt-0.5 text-sm font-semibold text-[#6F5430] dark:text-[#C4A97D]"></p>
+                                        </div>
+                                    </div>
+
+                                    {{-- Map preview: no dragging or wheel zoom (it sits inside a scrolling
+                                     sheet, so it must not swallow scroll gestures). The whole preview is
+                                     one button that opens #spaMapFull. Leaflet/OSM tiles can't be themed,
+                                     so a dimming layer keeps them readable in dark mode.
+                                     z-[401]: above Leaflet's tile/marker panes (max 400), below its
+                                     controls (1000), so the OSM attribution stays clickable. --}}
+                                    <div id="spaModalMapWrap" class="hidden">
+                                        <div class="relative overflow-hidden border border-gray-200 rounded-xl dark:border-gray-700">
+                                            <div id="spaModalMap" class="w-full h-44 bg-gray-100 dark:bg-gray-700" aria-hidden="true"></div>
+                                            <div class="absolute inset-0 hidden pointer-events-none dark:block bg-gray-900/30 mix-blend-multiply"></div>
+                                            <button type="button" id="spaModalMapExpand" aria-label="View larger map"
+                                                class="absolute inset-0 z-[401] flex items-start justify-end p-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D] rounded-xl">
+                                                <span class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-gray-800 shadow-sm rounded-xl bg-white/95 ring-1 ring-black/10 dark:bg-gray-800/95 dark:text-gray-100 dark:ring-white/10">
+                                                    <i class="fa-solid fa-expand" aria-hidden="true"></i> Expand
+                                                </span>
+                                            </button>
+                                        </div>
+                                        <a id="spaModalDirections" href="#" target="_blank" rel="noopener"
+                                            class="inline-flex items-center gap-2 min-h-[44px] -mb-2 text-sm font-medium text-[#6F5430] dark:text-[#C4A97D] hover:underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D] rounded-xl">
+                                            <i class="fa-solid fa-diamond-turn-right" aria-hidden="true"></i>
+                                            Get directions
+                                            <span class="sr-only">(opens Google Maps in a new tab)</span>
+                                        </a>
+                                    </div>
+
                                     <p id="spaModalNoBookingNote"
-                                        class="hidden px-3 py-2 text-xs text-center text-gray-500 dark:text-gray-400 rounded-xl bg-[#F6EFE6]/60 dark:bg-gray-700/50">
-                                        Online reservation isn't available for this spa right now. Please contact them directly to book.
+                                        class="spa-no-book flex items-start gap-2 p-3 text-xs text-amber-800 border border-amber-200 rounded-xl bg-amber-50 dark:border-amber-800 dark:bg-amber-900/10 dark:text-amber-300">
+                                        <i class="fa-solid fa-circle-info mt-0.5" aria-hidden="true"></i>
+                                        <span>Online reservation isn't available for this spa right now. Please contact them directly to book.</span>
                                     </p>
                                 </div>
-                            </div>
+                            </aside>
                         </div>
                     </div>
+
+                    <!-- Footer: price + Reserve stay on screen at every size -->
+                    <div class="spa-footer flex items-center gap-3 px-4 pt-3 bg-white border-t border-gray-200 shrink-0 sm:px-6 dark:bg-gray-800 dark:border-gray-700">
+                        <div class="flex-1 min-w-0">
+                            <p class="text-xs text-gray-500 dark:text-gray-400">Price</p>
+                            <p id="spaModalFooterPrice" class="text-sm font-semibold truncate text-[#6F5430] dark:text-[#C4A97D]"></p>
+                        </div>
+                        {{-- Customer chat (Nov 2026): opens this spa's conversation in the chat
+                             window (chat-widget.js). The red number is this spa's unread replies. --}}
+                        @auth
+                            @role('customer')
+                                <button type="button" data-open-spa-chat aria-label="Message this spa"
+                                    class="relative inline-flex items-center justify-center gap-2 w-11 h-11 sm:w-auto sm:px-4 shrink-0 text-sm font-medium transition rounded-xl text-[#8B7355] border border-[#8B7355]/40 hover:bg-[#8B7355]/5 dark:text-[#C4A97D] dark:border-[#C4A97D]/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D]">
+                                    <i class="fa-solid fa-comment-dots" aria-hidden="true"></i>
+                                    <span class="hidden sm:inline">Message</span>
+                                    <span data-spa-chat-badge
+                                        class="hidden absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 text-[11px] font-bold leading-5 text-center text-white bg-red-600 rounded-full ring-2 ring-white dark:ring-gray-800"></span>
+                                </button>
+                            @endrole
+                        @else
+                            <a href="{{ route('login') }}" aria-label="Log in to message this spa"
+                                class="inline-flex items-center justify-center gap-2 w-11 h-11 sm:w-auto sm:px-4 shrink-0 text-sm font-medium transition rounded-xl text-[#8B7355] border border-[#8B7355]/40 hover:bg-[#8B7355]/5 dark:text-[#C4A97D] dark:border-[#C4A97D]/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D]">
+                                <i class="fa-solid fa-comment-dots" aria-hidden="true"></i>
+                                <span class="hidden sm:inline">Message</span>
+                            </a>
+                        @endauth
+                        <button type="button" id="openBookingModalBtn" data-open-booking-modal
+                            class="spa-reserve inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2 text-sm font-semibold text-white transition shadow-sm shrink-0 rounded-xl booking-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-800">
+                            <i class="fa-solid fa-calendar-check" aria-hidden="true"></i>
+                            <span>Reserve<span class="hidden sm:inline"> an appointment</span></span>
+                        </button>
+                        <a id="spaModalCallBtn" href="#"
+                            class="spa-no-book hidden items-center justify-center gap-2 min-h-[44px] px-4 py-2 text-sm font-medium transition bg-white border border-gray-300 shrink-0 rounded-xl text-gray-700 hover:bg-gray-50 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D]">
+                            <i class="fa-solid fa-phone" aria-hidden="true"></i>
+                            Call spa
+                        </a>
+                    </div>
                 </div>
+            </div>
+        </div>
+
+        <!-- ================= FULLSCREEN MAP (opened from the spa modal's map preview) =================
+             Its own Leaflet map, built on open and removed on close, with dragging
+             and zoom on. A CSS overlay rather than the Fullscreen API, which iPhone
+             Safari doesn't support for non-video elements. z-[150]: above the
+             reviews modal (145), below the photo lightbox (155). -->
+        <div id="spaMapFull" class="fixed inset-0 z-[150] hidden" role="dialog" aria-modal="true"
+            aria-labelledby="spaMapFullTitle">
+            <div class="flex flex-col h-full bg-white dark:bg-gray-900">
+                <div class="spa-mapfull-top flex items-center gap-2 px-4 pb-2 border-b border-gray-200 shrink-0 sm:px-6 dark:border-gray-700">
+                    <div class="flex-1 min-w-0">
+                        <h2 id="spaMapFullTitle" tabindex="-1" class="text-base font-semibold truncate text-[#3C2F23] dark:text-white focus:outline-none">Map</h2>
+                        <p id="spaMapFullAddress" class="text-xs text-gray-500 truncate dark:text-gray-400"></p>
+                    </div>
+                    <a id="spaMapFullDirections" href="#" target="_blank" rel="noopener"
+                        aria-label="Get directions (opens Google Maps in a new tab)"
+                        class="inline-flex items-center justify-center gap-2 w-11 h-11 sm:w-auto sm:px-4 shrink-0 text-sm font-medium transition rounded-xl text-[#8B7355] border border-[#8B7355]/40 hover:bg-[#8B7355]/5 dark:text-[#C4A97D] dark:border-[#C4A97D]/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D]">
+                        <i class="fa-solid fa-diamond-turn-right" aria-hidden="true"></i>
+                        <span class="hidden sm:inline">Directions</span>
+                    </a>
+                    <button type="button" id="spaMapFullClose" aria-label="Close map"
+                        class="flex items-center justify-center -mr-2 w-11 h-11 shrink-0 transition rounded-xl text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B7355] dark:focus-visible:ring-[#C4A97D]">
+                        <i class="text-lg fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div id="spaMapFullCanvas" class="flex-1 min-h-0 bg-gray-100 dark:bg-gray-800"></div>
             </div>
         </div>
 
@@ -1971,15 +1911,17 @@
             /* Amenity chips (built in welcome.js's openSpaModal) - same rationale
            as svc-card/slot-btn above: JS template strings aren't scanned by
            Tailwind, so arbitrary-value dark: classes there would be silently
-           dropped. Plain CSS class instead. */
+           dropped. Plain CSS class instead. Sizes follow the business-side
+           scale (rounded-xl control, text-sm body). */
             .amenity-chip {
                 display: flex;
                 align-items: center;
                 gap: 10px;
-                padding: 10px 12px;
+                min-height: 52px;
+                padding: 8px 12px;
                 border-radius: 12px;
-                background: rgba(246, 239, 230, 0.7);
-                border: 1px solid rgba(139, 115, 85, 0.10);
+                background: #fff;
+                border: 1px solid #e5e7eb;
             }
 
             .amenity-chip-icon {
@@ -1987,19 +1929,45 @@
                 align-items: center;
                 justify-content: center;
                 flex-shrink: 0;
-                width: 28px;
-                height: 28px;
-                border-radius: 8px;
-                background: #fff;
-                border: 1px solid rgba(0, 0, 0, 0.05);
+                width: 32px;
+                height: 32px;
+                border-radius: 10px;
+                background: #F6EFE6;
                 color: #8B7355;
-                font-size: 11px;
+                font-size: 13px;
             }
 
             .amenity-chip-label {
-                font-size: 12px;
-                font-weight: 500;
+                min-width: 0;
+                font-size: 14px;
+                line-height: 1.3;
                 color: #3C2F23;
+                overflow-wrap: anywhere;
+            }
+
+            /* Job openings inside the spa modal's "We're hiring" card (built by
+           renderSpaModalOpenings in welcome.js). Plain CSS for the same reason. */
+            .spa-opening {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                padding: 12px;
+                border-radius: 12px;
+                background: #fff;
+                border: 1px solid #a7f3d0;
+            }
+
+            .spa-opening-title {
+                font-size: 14px;
+                font-weight: 600;
+                color: #3C2F23;
+            }
+
+            .spa-opening-meta {
+                font-size: 12px;
+                color: #4b5563;
             }
 
             /* Booking modal step indicator - welcome.js's showBookingStep()
@@ -2446,18 +2414,30 @@
                 }
 
                 .amenity-chip {
-                    background: rgba(55, 65, 81, 0.5);
-                    border-color: rgba(196, 169, 125, 0.15);
+                    background: #1f2937;
+                    border-color: #374151;
                 }
 
                 .amenity-chip-icon {
-                    background: #1f2937;
-                    border-color: rgba(255, 255, 255, 0.08);
+                    background: rgba(196, 169, 125, 0.1);
                     color: #C4A97D;
                 }
 
                 .amenity-chip-label {
                     color: #f3f4f6;
+                }
+
+                .spa-opening {
+                    background: rgba(17, 24, 39, 0.4);
+                    border-color: #065f46;
+                }
+
+                .spa-opening-title {
+                    color: #fff;
+                }
+
+                .spa-opening-meta {
+                    color: #d1d5db;
                 }
 
                 .svc-card-thumb {
@@ -2911,13 +2891,29 @@
                                         </div>
                                     </div>
 
+                                    {{-- Customer cancellation (Nov 2026): said before paying. Filled by
+                                         buildBookingRecap() from the chosen date and time; data-free-again-on
+                                         says whether this customer's free cancellation is still used up. --}}
+                                    @php
+                                        $freeAgainOn = auth()->user()?->hasRole('customer')
+                                            ? app(\App\Services\Bookings\CustomerCancellation::class)->freeUsedUntil(auth()->id())?->toIso8601String()
+                                            : null;
+                                    @endphp
+                                    <p id="recapCancelNote" data-free-again-on="{{ $freeAgainOn }}"
+                                        class="flex items-start gap-2 p-3 mt-4 text-xs text-gray-700 rounded-xl bg-[#F6EFE6]/70 dark:bg-gray-900/40 dark:text-gray-300">
+                                        <i class="mt-0.5 fa-solid fa-circle-info text-[#8B7355] dark:text-[#C4A97D]" aria-hidden="true"></i>
+                                        <span id="recapCancelNoteText"></span>
+                                    </p>
+
                                     <!-- Terms & Agreements -->
                                     <div
                                         class="p-4 mt-4 border border-[#E8DDD0] dark:border-gray-700 rounded-xl bg-[#FDFAF6] dark:bg-gray-900/40 space-y-3">
+                                        {{-- Locked until the customer opens the terms and taps "I Understand"
+                                             (acceptTermsModal in welcome.js); unlocked again per booking. --}}
                                         <label class="flex items-center gap-3 pt-1 cursor-pointer group">
                                             <input type="checkbox" id="bookingTermsCheckbox" name="terms_agreed"
-                                                value="1"
-                                                class="w-4 h-4 rounded accent-[#8B7355] cursor-pointer flex-shrink-0">
+                                                value="1" disabled aria-describedby="bookingTermsHint"
+                                                class="w-4 h-4 rounded accent-[#8B7355] cursor-pointer flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50">
                                             <span
                                                 class="text-xs font-medium text-gray-700 dark:text-gray-300 group-hover:text-[#6F5430] dark:group-hover:text-[#C4A97D] transition">
                                                 I have read and agree to the
@@ -2927,6 +2923,10 @@
                                                 </button>.
                                             </span>
                                         </label>
+                                        <p id="bookingTermsHint" class="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
+                                            <i class="mt-0.5 fa-solid fa-circle-info text-[#8B7355] dark:text-[#C4A97D]" aria-hidden="true"></i>
+                                            <span>Open the terms and conditions and tap "I Understand" before you can agree.</span>
+                                        </p>
                                     </div>
                                 </div>
 
@@ -3020,37 +3020,6 @@
                                             title="Phone number must be 11 digits starting with 09"
                                             class="w-full px-3 py-2 text-sm rounded-xl border-black/10 dark:border-white/10 dark:bg-gray-700 dark:text-white ring-1 ring-black/5 dark:ring-white/10 focus:ring-2 focus:ring-[#8B7355]/40">
                                     </div>
-                                    <div>
-                                        <label
-                                            class="block mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">Gender</label>
-                                        <select name="gender"
-                                            class="w-full px-3 py-2 text-sm rounded-xl border-black/10 dark:border-white/10 dark:bg-gray-700 dark:text-white ring-1 ring-black/5 dark:ring-white/10 focus:ring-2 focus:ring-[#8B7355]/40">
-                                            <option value="">Select</option>
-                                            <option value="male">Male</option>
-                                            <option value="female">Female</option>
-                                            <option value="other">Other</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label
-                                            class="block mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">Date
-                                            of Birth</label>
-                                        <input type="date" name="date_of_birth"
-                                            class="w-full px-3 py-2 text-sm rounded-xl border-black/10 dark:border-white/10 dark:bg-gray-700 dark:text-white ring-1 ring-black/5 dark:ring-white/10 focus:ring-2 focus:ring-[#8B7355]/40">
-                                    </div>
-                                    <div>
-                                        <label
-                                            class="block mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">Civil
-                                            Status</label>
-                                        <select name="civil_status"
-                                            class="w-full px-3 py-2 text-sm rounded-xl border-black/10 dark:border-white/10 dark:bg-gray-700 dark:text-white ring-1 ring-black/5 dark:ring-white/10 focus:ring-2 focus:ring-[#8B7355]/40">
-                                            <option value="">Select</option>
-                                            <option value="single">Single</option>
-                                            <option value="married">Married</option>
-                                            <option value="widowed">Widowed</option>
-                                            <option value="separated">Separated</option>
-                                        </select>
-                                    </div>
                                     <div class="md:col-span-2">
                                         <label
                                             class="block mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">Address
@@ -3071,34 +3040,46 @@
                                     <i class="fa-solid fa-briefcase"></i> Position Details
                                 </h4>
                                 <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                                    <div>
-                                        <label
-                                            class="block mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">Applying
-                                            For <span class="text-red-500">*</span></label>
-                                        <select name="position_applied" required
+                                    {{-- You apply to a job opening (staff scheduling & hiring Phase 5, Q8 A);
+                                         its role and schedule come from the opening. Filled by welcome.js. --}}
+                                    <div class="md:col-span-2">
+                                        <label for="applicationPosting"
+                                            class="block mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">Job
+                                            Opening <span class="text-red-500">*</span></label>
+                                        <select name="job_posting_id" id="applicationPosting" required
                                             class="w-full px-3 py-2 text-sm rounded-xl border-black/10 dark:border-white/10 dark:bg-gray-700 dark:text-white ring-1 ring-black/5 dark:ring-white/10 focus:ring-2 focus:ring-[#8B7355]/40">
-                                            <option value="">Select</option>
-                                            <option value="therapist">Therapist</option>
-                                            <option value="receptionist">Receptionist</option>
-                                            <option value="manager">Manager</option>
-                                            <option value="hr">HR</option>
-                                            <option value="finance">Finance</option>
+                                            <option value="">Loading openings…</option>
                                         </select>
                                     </div>
-                                    <div>
-                                        <label
-                                            class="block mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">Shift
-                                            Availability</label>
-                                        <select name="availability"
-                                            class="w-full px-3 py-2 text-sm rounded-xl border-black/10 dark:border-white/10 dark:bg-gray-700 dark:text-white ring-1 ring-black/5 dark:ring-white/10 focus:ring-2 focus:ring-[#8B7355]/40">
-                                            <option value="">Select</option>
-                                            <option value="full_time">Full Time</option>
-                                            <option value="part_time">Part Time</option>
-                                            <option value="weekdays">Weekdays Only</option>
-                                            <option value="weekends">Weekends Only</option>
-                                            <option value="shifting">Shifting</option>
-                                            <option value="flexible">Flexible</option>
-                                        </select>
+                                    <div id="applicationPostingDetails"
+                                        class="hidden md:col-span-2 p-4 space-y-3 rounded-xl bg-[#F6EFE6]/60 dark:bg-gray-700/40 ring-1 ring-black/5 dark:ring-white/10">
+                                        <p id="applicationPostingMeta" class="text-xs font-semibold text-[#6F5430] dark:text-[#C4A97D]"></p>
+                                        <p id="applicationPostingDesc" class="hidden text-xs leading-relaxed text-gray-600 whitespace-pre-line dark:text-gray-300"></p>
+                                        <div>
+                                            <p class="text-xs font-semibold text-gray-600 dark:text-gray-300">Weekly schedule</p>
+                                            <ul id="applicationPostingSchedule"
+                                                class="grid grid-cols-1 mt-1 text-xs text-gray-600 sm:grid-cols-2 gap-x-6 gap-y-1 dark:text-gray-300"></ul>
+                                        </div>
+                                        <fieldset>
+                                            <legend class="mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">
+                                                Can you work this schedule? <span class="text-red-500">*</span></legend>
+                                            <div class="flex gap-4">
+                                                <label class="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer dark:text-gray-200 min-h-[44px]">
+                                                    <input type="radio" name="schedule_fit" value="1" class="accent-[#8B7355]"> Yes
+                                                </label>
+                                                <label class="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer dark:text-gray-200 min-h-[44px]">
+                                                    <input type="radio" name="schedule_fit" value="0" class="accent-[#8B7355]"> No
+                                                </label>
+                                            </div>
+                                        </fieldset>
+                                        <div>
+                                            <label for="applicationScheduleNote"
+                                                class="block mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">Note
+                                                <span class="font-normal text-gray-400">(optional)</span></label>
+                                            <input type="text" name="schedule_fit_note" id="applicationScheduleNote" maxlength="255"
+                                                placeholder="e.g. I can't work Sundays"
+                                                class="w-full px-3 py-2 text-sm rounded-xl border-black/10 dark:border-white/10 dark:bg-gray-700 dark:text-white ring-1 ring-black/5 dark:ring-white/10 focus:ring-2 focus:ring-[#8B7355]/40">
+                                        </div>
                                     </div>
                                     <div>
                                         <label
@@ -3193,6 +3174,28 @@
                                 </div>
                             </div>
 
+                            {{-- Privacy notice and consent (landing footer Phase 2, Q5-A). Education is
+                                 sensitive personal information under RA 10173, so the applicant agrees before
+                                 sending. Date of birth, gender and civil status are no longer asked
+                                 (staff scheduling & hiring Phase 5). Checked again on the server. --}}
+                            <div class="p-4 space-y-3 text-xs leading-relaxed text-gray-600 dark:text-gray-300 rounded-xl bg-[#F6EFE6]/60 dark:bg-gray-700/40 ring-1 ring-black/5 dark:ring-white/10">
+                                <p>
+                                    <i class="mr-1 fa-solid fa-shield-halved text-[#8B7355] dark:text-[#C4A97D]" aria-hidden="true"></i>
+                                    Your application goes only to this spa's owner and HR staff, who use it to consider you for the job.
+                                    Your résumé is stored privately. The spa decides how long it keeps your application.
+                                </p>
+                                <label class="flex items-start gap-3 cursor-pointer">
+                                    <input type="checkbox" name="privacy_consent" value="1" required
+                                        class="w-4 h-4 mt-0.5 rounded accent-[#8B7355] cursor-pointer flex-shrink-0">
+                                    <span class="font-medium text-gray-700 dark:text-gray-200">
+                                        I agree to this spa, and Levictas on its behalf, processing the details and résumé in this
+                                        application, including my education, to assess my application.
+                                        I have read the
+                                        <a href="{{ route('legal.privacy') }}#job-applicants" target="_blank" rel="noopener" class="legal-link">Privacy Policy</a>.
+                                    </span>
+                                </label>
+                            </div>
+
                             <div id="applicationError"
                                 class="hidden p-3 text-sm text-red-600 dark:text-red-300 rounded-xl bg-red-50 dark:bg-red-900/20 ring-1 ring-red-200 dark:ring-red-800">
                                 <i class="mr-1 fa-solid fa-circle-exclamation"></i>
@@ -3210,45 +3213,6 @@
             </div>
         </div>
 
-        <!-- ================= BUSINESS REGISTER INFO MODAL ================= -->
-        @role('customer')
-            <div id="businessInfoModal" class="fixed inset-0 z-[150] hidden">
-                <div class="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onclick="closeBusinessInfo()"></div>
-                <div class="relative mx-auto w-[92%] max-w-md mt-24 sm:mt-32">
-                    <div
-                        class="overflow-hidden bg-white shadow-2xl dark:bg-gray-800 rounded-3xl ring-1 ring-black/10 dark:ring-white/10">
-                        <div class="p-6 text-center">
-                            <div
-                                class="flex items-center justify-center w-14 h-14 mx-auto rounded-2xl bg-[#F6EFE6] dark:bg-gray-700 ring-1 ring-black/5 dark:ring-white/10">
-                                <i class="fa-solid fa-store text-2xl text-[#8B7355] dark:text-[#C4A97D]"></i>
-                            </div>
-                            <h3 class="mt-4 text-lg font-semibold text-[#3C2F23] dark:text-white">Business Account
-                                Required</h3>
-                            <p class="mt-2 text-sm leading-relaxed text-gray-500 dark:text-gray-400">
-                                You're currently logged in as a customer. Listing a spa requires a separate business
-                                account.
-                                Please log out first, then register as a business partner.
-                            </p>
-                        </div>
-                        <div class="px-6 pb-6 space-y-2">
-                            <form method="POST" action="{{ route('logout') }}">
-                                @csrf
-                                <button type="submit"
-                                    class="w-full py-3 text-sm font-semibold text-white transition shadow-md rounded-xl booking-btn hover:shadow-lg">
-                                    <i class="mr-2 fa-solid fa-right-from-bracket"></i>
-                                    Log Out & Register as Business
-                                </button>
-                            </form>
-                            <button type="button" onclick="closeBusinessInfo()"
-                                class="w-full py-3 rounded-xl text-sm font-semibold text-[#8B7355] dark:text-[#C4A97D] border border-[#8B7355] dark:border-[#C4A97D] hover:bg-[#F6EFE6] dark:hover:bg-gray-700 transition">
-                                Maybe Later
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        @endrole
-
         <!-- ================= TERMS MODAL ================= -->
         <div id="termsModal" class="fixed inset-0 z-[120] hidden">
             <div class="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onclick="closeTermsModal()"></div>
@@ -3257,49 +3221,19 @@
                     class="overflow-hidden bg-white shadow-2xl dark:bg-gray-800 rounded-3xl ring-1 ring-black/10 dark:ring-white/10">
                     <div
                         class="flex items-center justify-between px-6 py-4 border-b border-black/5 dark:border-white/10">
-                        <h3 class="text-lg font-semibold text-[#3C2F23] dark:text-white">Terms & Conditions</h3>
+                        <h3 class="text-lg font-semibold text-[#3C2F23] dark:text-white">Terms and Conditions</h3>
                         <button type="button" onclick="closeTermsModal()"
                             class="flex items-center justify-center w-10 h-10 transition rounded-xl hover:bg-black/5 dark:hover:bg-white/10">
                             <i class="text-lg text-gray-700 dark:text-gray-300 fa-solid fa-xmark"></i>
                         </button>
                     </div>
                     <div class="overflow-y-auto max-h-[60vh] p-6">
-                        <ul class="space-y-4 text-xs leading-relaxed text-gray-600 dark:text-gray-400">
-                            <li class="flex items-start gap-3 p-3 rounded-xl bg-[#F6EFE6]/50 dark:bg-gray-700/40">
-                                <i
-                                    class="fa-solid fa-circle-check text-[#8B7355] dark:text-[#C4A97D] mt-0.5 flex-shrink-0 text-sm"></i>
-                                <div>
-                                    <p class="font-semibold text-[#3C2F23] dark:text-white mb-1">Downpayment</p>
-                                    <p>A 20% non-refundable downpayment is required to confirm your reservation. You
-                                        may pay the remaining 80% at the spa on the day of your appointment, or pay
-                                        the full amount online when you book.</p>
-                                </div>
-                            </li>
-                            <li class="flex items-start gap-3 p-3 rounded-xl bg-[#F6EFE6]/50 dark:bg-gray-700/40">
-                                <i
-                                    class="fa-solid fa-circle-check text-[#8B7355] dark:text-[#C4A97D] mt-0.5 flex-shrink-0 text-sm"></i>
-                                <div>
-                                    <p class="font-semibold text-[#3C2F23] dark:text-white mb-1">Cancellation</p>
-                                    <p>Cancellations must be made at least 24 hours before your appointment. The 20%
-                                        downpayment is non-refundable regardless of cancellation timing. If you paid
-                                        in full, the remaining 80% is refunded by the spa directly, at the branch or
-                                        by contacting the spa's phone number. Rescheduling keeps your payment.</p>
-                                </div>
-                            </li>
-                            <li class="flex items-start gap-3 p-3 rounded-xl bg-[#F6EFE6]/50 dark:bg-gray-700/40">
-                                <i
-                                    class="fa-solid fa-circle-check text-[#8B7355] dark:text-[#C4A97D] mt-0.5 flex-shrink-0 text-sm"></i>
-                                <div>
-                                    <p class="font-semibold text-[#3C2F23] dark:text-white mb-1">No-Show Policy</p>
-                                    <p>Failure to arrive without prior notice will forfeit your 20% downpayment and may
-                                        result in restricted future bookings on this platform. If you paid in full,
-                                        the remaining 80% is still refundable by the spa directly.</p>
-                                </div>
-                            </li>
-                        </ul>
+                        {{-- From App\Support\Legal\Terms (landing footer Phase 2, D8). --}}
+                        @include('legal.partials.terms-summary', ['audiences' => ['bookings']])
                     </div>
                     <div class="px-6 pt-2 pb-6">
-                        <button type="button" onclick="closeTermsModal()"
+                        {{-- Unlocks the booking form's terms checkbox (closing with × doesn't). --}}
+                        <button type="button" onclick="acceptTermsModal()"
                             class="w-full py-3 rounded-xl text-sm font-semibold text-white booking-btn shadow-md hover:shadow-lg transition active:translate-y-0.5">
                             I Understand
                         </button>
@@ -3643,123 +3577,47 @@
         </section>
 
         <!-- ================= CTA ================= -->
-        <section class="py-16">
-            <div class="px-6 mx-auto max-w-7xl">
-                <div
-                    class="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#6F5430] to-[#8B7355] p-10 md:p-14 text-center text-white shadow-2xl">
-                    <div class="absolute inset-0 opacity-20"
-                        style="background-image: radial-gradient(circle at 20% 20%, rgba(255,255,255,.35) 0, transparent 35%),
-                                            radial-gradient(circle at 80% 30%, rgba(255,255,255,.25) 0, transparent 40%),
-                                            radial-gradient(circle at 50% 90%, rgba(255,255,255,.18) 0, transparent 45%);">
-                    </div>
-                    <div class="relative">
-                        <h2 class="text-3xl md:text-4xl font-['Playfair_Display'] font-semibold">
-                            Own a Spa? List Your Business with Us!
-                        </h2>
-                        <p class="mt-3 text-sm text-white/90 md:text-base">
-                            Reach more customers and manage bookings easily.
-                        </p>
-                        @auth
-                            @role('customer')
-                                <button type="button" onclick="openBusinessInfo()"
-                                    class="inline-flex items-center justify-center gap-2 mt-7 bg-white text-[#6F5430] px-8 py-3 rounded-xl font-semibold shadow-lg hover:shadow-xl transition active:translate-y-0.5">
-                                    <i class="fa-solid fa-arrow-right"></i>
-                                    Get Started
-                                </button>
-                            @else
-                                <a href="{{ route('register.business') }}"
-                                    class="inline-flex items-center justify-center gap-2 mt-7 bg-white text-[#6F5430] px-8 py-3 rounded-xl font-semibold shadow-lg hover:shadow-xl transition active:translate-y-0.5">
-                                    <i class="fa-solid fa-arrow-right"></i>
-                                    Get Started
-                                </a>
-                            @endrole
-                        @else
+        {{-- Hidden for customers: listing a spa needs a business account
+             (landing footer Phase 1, D7). Only guests and customers reach /. --}}
+        @unlessrole('customer')
+            {{-- No top padding: the section above already ends with py-20, and the two
+                 paddings stacked left a 144px gap (Phase 3 review). --}}
+            <section class="pb-16">
+                <div class="px-6 mx-auto max-w-7xl">
+                    <div
+                        class="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#6F5430] to-[#8B7355] p-10 md:p-14 text-center text-white shadow-2xl">
+                        <div class="absolute inset-0 opacity-20"
+                            style="background-image: radial-gradient(circle at 20% 20%, rgba(255,255,255,.35) 0, transparent 35%),
+                                                radial-gradient(circle at 80% 30%, rgba(255,255,255,.25) 0, transparent 40%),
+                                                radial-gradient(circle at 50% 90%, rgba(255,255,255,.18) 0, transparent 45%);">
+                        </div>
+                        <div class="relative">
+                            <h2 class="text-3xl md:text-4xl font-['Playfair_Display'] font-semibold">
+                                Own a Spa? List Your Business with Us!
+                            </h2>
+                            <p class="mt-3 text-sm text-white/90 md:text-base">
+                                Reach more customers and manage bookings easily.
+                            </p>
                             <a href="{{ route('register.business') }}"
                                 class="inline-flex items-center justify-center gap-2 mt-7 bg-white text-[#6F5430] px-8 py-3 rounded-xl font-semibold shadow-lg hover:shadow-xl transition active:translate-y-0.5">
                                 <i class="fa-solid fa-arrow-right"></i>
                                 Get Started
                             </a>
-                        @endauth
+                        </div>
                     </div>
                 </div>
-            </div>
-        </section>
+            </section>
+        @endunlessrole
     </main>
 
-    <!-- ================= FOOTER ================= -->
-    <footer class="relative mt-16">
-        <div class="absolute inset-0">
-            <img src="{{ asset('images/footers.png') }}" class="object-cover w-full h-full" alt="Footer">
-            <div class="absolute inset-0 bg-black/65"></div>
-            <div class="absolute inset-0 bg-gradient-to-b from-black/30 to-black/70"></div>
-        </div>
-        <div class="relative px-6 mx-auto text-white py-14 max-w-7xl">
-            <div class="grid gap-10 md:grid-cols-12">
-                <div class="md:col-span-5">
-                    <div class="flex items-center gap-3">
-                        <img src="{{ asset('images/1.png') }}" alt="Levictas"
-                            class="h-10 rounded-md ring-1 ring-white/10">
-                        <div>
-                            <h3 class="font-['Playfair_Display'] text-2xl font-semibold">Levictas</h3>
-                            <p class="mt-1 text-xs tracking-[0.18em] uppercase text-white/70">Spa & Wellness Sanctuary
-                            </p>
-                        </div>
-                    </div>
-                    <p class="max-w-md mt-5 text-sm text-white/75">
-                        Find trusted spas and reserve appointments with ease — your relaxation journey starts here.
-                    </p>
-                    <div class="flex items-center gap-3 mt-6">
-                        <a href="#"
-                            class="inline-flex items-center justify-center w-10 h-10 transition rounded-xl bg-white/10 ring-1 ring-white/10 hover:bg-white/15">
-                            <i class="fa-brands fa-facebook-f"></i>
-                        </a>
-                        <a href="#"
-                            class="inline-flex items-center justify-center w-10 h-10 transition rounded-xl bg-white/10 ring-1 ring-white/10 hover:bg-white/15">
-                            <i class="fa-brands fa-instagram"></i>
-                        </a>
-                        <a href="#"
-                            class="inline-flex items-center justify-center w-10 h-10 transition rounded-xl bg-white/10 ring-1 ring-white/10 hover:bg-white/15">
-                            <i class="fa-brands fa-x-twitter"></i>
-                        </a>
-                    </div>
-                </div>
-                <div class="md:col-span-7">
-                    <div class="grid gap-8 sm:grid-cols-3">
-                        <div>
-                            <p class="text-sm font-semibold tracking-wide">Company</p>
-                            <div class="mt-4 space-y-2 text-sm text-white/75">
-                                <a class="block transition hover:text-white" href="#">About</a>
-                                <a class="block transition hover:text-white" href="#">Contact</a>
-                                <a class="block transition hover:text-white" href="#">FAQ</a>
-                            </div>
-                        </div>
-                        <div>
-                            <p class="text-sm font-semibold tracking-wide">Legal</p>
-                            <div class="mt-4 space-y-2 text-sm text-white/75">
-                                <a class="block transition hover:text-white" href="#">Terms</a>
-                                <a class="block transition hover:text-white" href="#">Privacy</a>
-                            </div>
-                        </div>
-                        <div>
-                            <p class="text-sm font-semibold tracking-wide">Get Started</p>
-                            <div class="mt-4 space-y-2 text-sm text-white/75">
-                                <a class="block transition hover:text-white"
-                                    href="{{ route('register') }}">Register</a>
-                                <a class="block transition hover:text-white" href="{{ route('login') }}">Login</a>
-                                <a class="block transition hover:text-white" href="{{ route('booking') }}">Book
-                                    Now</a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div
-                class="flex flex-col gap-3 pt-6 mt-12 border-t border-white/10 md:flex-row md:items-center md:justify-between">
-                <p class="text-xs text-white/60">© {{ date('Y') }} Levictas. All rights reserved.</p>
-                <p class="text-xs text-white/55">Made with care for comfort & wellness.</p>
-            </div>
-        </div>
-    </footer>
+    @include('partials.landing.footer')
+
+    {{-- Customer chat (Nov 2026): floating button + chat window. --}}
+    @auth
+        @role('customer')
+            @include('partials.chat-widget', ['mode' => 'customer'])
+        @endrole
+    @endauth
 
     {{-- These stay inline because they use Blade/Laravel session syntax --}}
     @if (session('booking_error'))

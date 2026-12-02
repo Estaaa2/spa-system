@@ -72,7 +72,19 @@ class InventoryController extends Controller
             return $product;
         });
 
-        return view('inventory.products', compact('products'));
+        // Checkouts that couldn't deduct all their stock in the last 30 days
+        // (booking lifecycle fix, Phase 1, D7/Q8-A). Read-only list.
+        $stockShortfalls = \App\Models\BookingConsumption::query()
+            ->where('spa_id', $spaId)
+            ->where('branch_id', $branchId)
+            ->where('has_shortfall', true)
+            ->where('consumed_at', '>=', now()->subDays(30))
+            ->with(['shortItems', 'booking:id,customer_name,appointment_date'])
+            ->latest('consumed_at')
+            ->limit(10)
+            ->get();
+
+        return view('inventory.products', compact('products', 'stockShortfalls'));
     }
 
     public function store(Request $request)
@@ -95,7 +107,7 @@ class InventoryController extends Controller
             ],
             'name' => ['required', 'string', 'max:255'],
             'brand' => ['nullable', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
+            'description' => ['nullable', 'string', 'max:' . config('limits.long_text')],
             'category' => ['nullable', 'string', 'max:255'],
             'inventory_type' => ['required', Rule::in(['retail', 'backbar', 'both'])],
             'purchase_unit' => ['nullable', 'string', 'max:30'],
@@ -110,8 +122,8 @@ class InventoryController extends Controller
                 'decimal:0,3',
                 'max:20000',
             ],
-            'retail_price' => ['nullable', 'numeric', 'min:0'],
-            'acquisition_cost' => ['nullable', 'numeric', 'min:0'],
+            'retail_price' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:' . config('limits.money')],
+            'acquisition_cost' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:' . config('limits.money')],
             'opening_stock' => [
                 'required',
                 'numeric',
@@ -272,11 +284,11 @@ class InventoryController extends Controller
             ],
             'name' => ['required', 'string', 'max:255'],
             'brand' => ['nullable', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
+            'description' => ['nullable', 'string', 'max:' . config('limits.long_text')],
             'category' => ['nullable', 'string', 'max:255'],
             'inventory_type' => ['required', Rule::in(['retail', 'backbar', 'both'])],
-            'retail_price' => ['nullable', 'numeric', 'min:0'],
-            'acquisition_cost' => ['nullable', 'numeric', 'min:0'],
+            'retail_price' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:' . config('limits.money')],
+            'acquisition_cost' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:' . config('limits.money')],
             'reorder_level' => [
                 'required',
                 'numeric',
@@ -554,6 +566,7 @@ class InventoryController extends Controller
                 'numeric',
                 'min:0',
                 'decimal:0,2',
+                'max:' . config('limits.money'),
             ],
             'manufactured_at' => [
                 'nullable',

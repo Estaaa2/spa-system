@@ -61,8 +61,9 @@
     // SSS 10 digits (SSS form R-3 instructions); PhilHealth PIN 12 digits, 2-9-1 grouping
     // (PhilHealth Claim Form guidelines); Pag-IBIG MID 12 digits (Member's Data Form
     // PFF039); TIN 9 digits (BIR RMO 23-91) plus a 3- or 5-digit branch code (BIR
-    // eBIRForms 7.9.6.0, RMC 36-2026 as reported by PwC PH). Hints only — saving is
-    // never blocked, matching statutoryIdWarnings().
+    // eBIRForms 7.9.6.0, RMC 36-2026 as reported by PwC PH). Enforced since Nov 2026
+    // (InputLimits::ID_DIGITS, server + the input guard below).
+    $idDigits = \App\Services\Payroll\Support\InputLimits::ID_DIGITS;
     $idHints = [
         'tin'           => '9 digits, plus a 3- or 5-digit branch code if your record shows one.',
         'sss_no'        => '10 digits.',
@@ -151,8 +152,8 @@
                 <p class="text-sm font-semibold text-gray-700 dark:text-white">New profile from date</p>
                 <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
                     <div>
-                        <label for="pc_from" class="{{ $labelClass }}">Effective from</label>
-                        <input type="date" id="pc_from" name="effective_from" required class="{{ $inputClass }}" value="{{ $oldModal ? $today : old('effective_from', $today) }}">
+                        <label for="pc_from" class="{{ $labelClass }}">Effective from <x-required-mark /></label>
+                        <input type="date" min="{{ \App\Services\Payroll\Support\InputLimits::DATE_MIN }}" max="{{ \App\Services\Payroll\Support\InputLimits::DATE_MAX }}" id="pc_from" name="effective_from" required class="{{ $inputClass }}" value="{{ $oldModal ? $today : old('effective_from', $today) }}">
                         @if($eb->has('effective_from'))<p class="{{ $errText }}">{{ $eb->first('effective_from') }}</p>@endif
                     </div>
                     <div>
@@ -163,8 +164,8 @@
                         </select>
                     </div>
                     <div>
-                        <label for="pc_rate" class="{{ $labelClass }}"><span data-rate-label>Daily rate (₱)</span></label>
-                        <input type="text" inputmode="decimal" id="pc_rate" name="base_rate" required class="{{ $inputClass }}" value="{{ $oldModal ? '' : old('base_rate') }}" placeholder="e.g. 600 (0 allowed)" aria-describedby="pc_rate_hint">
+                        <label for="pc_rate" class="{{ $labelClass }}"><span data-rate-label>Daily rate (₱)</span> <x-required-mark /></label>
+                        <input type="text" inputmode="decimal" id="pc_rate" name="base_rate" required maxlength="13" data-guard="money" data-max="{{ \App\Services\Payroll\Support\InputLimits::BASE_RATE_DAILY_MAX }}" data-max-monthly="{{ \App\Services\Payroll\Support\InputLimits::BASE_RATE_MONTHLY_MAX }}" class="{{ $inputClass }}" value="{{ $oldModal ? '' : old('base_rate') }}" placeholder="e.g. 600 (0 allowed)" aria-describedby="pc_rate_hint">
                         @if($eb->has('base_rate'))<p class="{{ $errText }}">{{ $eb->first('base_rate') }}</p>@endif
                     </div>
                     <div class="flex items-end">
@@ -179,19 +180,22 @@
                 <p id="pc_rate_hint" class="text-xs text-gray-500 dark:text-gray-400" data-rate-hint
                    data-daily="{{ $minDaily !== null ? 'Branch minimum: ₱' . number_format((float) $minDaily, 2) . ' a day. A lower rate is allowed — payroll tops each worked day up to the minimum.' : 'The home branch has no minimum wage set yet.' }}"
                    data-monthly="{{ $minMonthly !== null ? 'Branch minimum is about ₱' . number_format((float) $minMonthly, 2) . ' a month (daily minimum × 365 ÷ 12). A lower rate is allowed — payroll tops each worked day up.' : 'The home branch has no minimum wage set yet.' }}"></p>
-                <fieldset data-rest-set>
+                <fieldset data-rest-set @class(['[&_label]:opacity-60 [&_label]:cursor-not-allowed' => $scheduleRestDays !== null])>
                     <legend class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Weekly rest days</legend>
                     <div class="flex flex-wrap gap-2">
-                        @php $oldRest = $oldModal ? ['Sunday'] : (array) old('rest_days', ['Sunday']); @endphp
+                        @php $oldRest = $scheduleRestDays ?? ($oldModal ? ['Sunday'] : (array) old('rest_days', ['Sunday'])); @endphp
                         @foreach($dayNames as $d)
                             <label class="inline-flex items-center gap-2 min-h-[44px] px-3 text-sm border border-gray-300 cursor-pointer rounded-xl dark:border-gray-600 dark:text-gray-300 has-[:checked]:border-[#8B7355] has-[:checked]:bg-[#8B7355]/10">
-                                <input type="checkbox" name="rest_days[]" value="{{ $d }}" @checked(in_array($d, $oldRest, true))
+                                <input type="checkbox" name="rest_days[]" value="{{ $d }}" @checked(in_array($d, $oldRest, true)) @disabled($scheduleRestDays !== null)
                                        class="w-4 h-4 border-gray-300 rounded text-[#8B7355] focus:ring-[#8B7355] dark:border-gray-600 dark:bg-gray-700">
                                 {{ substr($d, 0, 3) }}
                             </label>
                         @endforeach
                     </div>
                     <p class="mt-1 text-xs text-gray-500 dark:text-gray-400" data-rest-hint aria-live="polite">Daily-paid staff need 1 or 2 rest days a week.</p>
+                    @if($scheduleRestDays !== null)
+                        <p class="mt-1 text-xs text-blue-700 dark:text-blue-300"><i class="mr-1 fa-solid fa-circle-info" aria-hidden="true"></i>From the work schedule: {{ $scheduleRestDays ? implode(', ', $scheduleRestDays) : 'none' }}. Change rest days on the Staff page (Schedule).</p>
+                    @endif
                     @if($eb->has('rest_days'))<p class="{{ $errText }}">{{ $eb->first('rest_days') }}</p>@endif
                 </fieldset>
                 @foreach(['pay_basis', 'commission_enabled', 'profile'] as $f)
@@ -393,13 +397,13 @@
                         @if($eb->has('component_code'))<p class="{{ $errText }}">{{ $eb->first('component_code') }}</p>@endif
                     </div>
                     <div class="md:col-span-2">
-                        <label for="ri_label" class="{{ $labelClass }}">Label</label>
+                        <label for="ri_label" class="{{ $labelClass }}">Label <x-required-mark /></label>
                         <input type="text" id="ri_label" name="label" required maxlength="100" class="{{ $inputClass }}" value="{{ $o('label') }}" placeholder="e.g. Transportation allowance">
                         @if($eb->has('label'))<p class="{{ $errText }}">{{ $eb->first('label') }}</p>@endif
                     </div>
                     <div>
-                        <label for="ri_amount" class="{{ $labelClass }}">Amount (₱)</label>
-                        <input type="text" inputmode="decimal" id="ri_amount" name="amount" required class="{{ $inputClass }}" value="{{ $o('amount') }}">
+                        <label for="ri_amount" class="{{ $labelClass }}">Amount (₱) <x-required-mark /></label>
+                        <input type="text" inputmode="decimal" id="ri_amount" name="amount" required maxlength="13" data-guard="money" data-max="{{ \App\Services\Payroll\Support\InputLimits::RECURRING_MAX }}" class="{{ $inputClass }}" value="{{ $o('amount') }}">
                         @if($eb->has('amount'))<p class="{{ $errText }}">{{ $eb->first('amount') }}</p>@endif
                     </div>
                     <div>
@@ -409,13 +413,13 @@
                         </select>
                     </div>
                     <div>
-                        <label for="ri_start" class="{{ $labelClass }}">Start date</label>
-                        <input type="date" id="ri_start" name="start_date" required class="{{ $inputClass }}" value="{{ $o('start_date', $today) }}">
+                        <label for="ri_start" class="{{ $labelClass }}">Start date <x-required-mark /></label>
+                        <input type="date" min="{{ \App\Services\Payroll\Support\InputLimits::DATE_MIN }}" max="{{ \App\Services\Payroll\Support\InputLimits::DATE_MAX }}" id="ri_start" name="start_date" required class="{{ $inputClass }}" value="{{ $o('start_date', $today) }}">
                         @if($eb->has('start_date'))<p class="{{ $errText }}">{{ $eb->first('start_date') }}</p>@endif
                     </div>
                     <div>
                         <label for="ri_end" class="{{ $labelClass }}">End date <span class="font-normal text-gray-500">(optional)</span></label>
-                        <input type="date" id="ri_end" name="end_date" class="{{ $inputClass }}" value="{{ $o('end_date') }}">
+                        <input type="date" min="{{ \App\Services\Payroll\Support\InputLimits::DATE_MIN }}" max="{{ \App\Services\Payroll\Support\InputLimits::DATE_MAX }}" id="ri_end" name="end_date" class="{{ $inputClass }}" value="{{ $o('end_date') }}">
                         @if($eb->has('end_date'))<p class="{{ $errText }}">{{ $eb->first('end_date') }}</p>@endif
                     </div>
                     <div id="ri_auth_wrap" class="md:col-span-4">
@@ -539,12 +543,12 @@
                 <div class="px-4 py-6 space-y-4 sm:px-6">
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
-                            <label for="pe_from" class="{{ $labelClass }}">Effective from</label>
-                            <input type="date" id="pe_from" name="effective_from" required class="{{ $inputClass }}" value="{{ $isOld ? old('effective_from') : '' }}">
+                            <label for="pe_from" class="{{ $labelClass }}">Effective from <x-required-mark /></label>
+                            <input type="date" min="{{ \App\Services\Payroll\Support\InputLimits::DATE_MIN }}" max="{{ \App\Services\Payroll\Support\InputLimits::DATE_MAX }}" id="pe_from" name="effective_from" required class="{{ $inputClass }}" value="{{ $isOld ? old('effective_from') : '' }}">
                         </div>
                         <div>
                             <label for="pe_to" class="{{ $labelClass }}">Effective to <span class="font-normal text-gray-500">(optional)</span></label>
-                            <input type="date" id="pe_to" name="effective_to" class="{{ $inputClass }}" value="{{ $isOld ? old('effective_to') : '' }}">
+                            <input type="date" min="{{ \App\Services\Payroll\Support\InputLimits::DATE_MIN }}" max="{{ \App\Services\Payroll\Support\InputLimits::DATE_MAX }}" id="pe_to" name="effective_to" class="{{ $inputClass }}" value="{{ $isOld ? old('effective_to') : '' }}">
                         </div>
                         <div>
                             <label for="pe_basis" class="{{ $labelClass }}">Pay basis</label>
@@ -554,8 +558,8 @@
                             </select>
                         </div>
                         <div>
-                            <label for="pe_rate" class="{{ $labelClass }}"><span data-rate-label>Daily rate (₱)</span></label>
-                            <input type="text" inputmode="decimal" id="pe_rate" name="base_rate" required class="{{ $inputClass }}" value="{{ $isOld ? old('base_rate') : '' }}">
+                            <label for="pe_rate" class="{{ $labelClass }}"><span data-rate-label>Daily rate (₱)</span> <x-required-mark /></label>
+                            <input type="text" inputmode="decimal" id="pe_rate" name="base_rate" required maxlength="13" data-guard="money" data-max="{{ \App\Services\Payroll\Support\InputLimits::BASE_RATE_DAILY_MAX }}" data-max-monthly="{{ \App\Services\Payroll\Support\InputLimits::BASE_RATE_MONTHLY_MAX }}" class="{{ $inputClass }}" value="{{ $isOld ? old('base_rate') : '' }}">
                         </div>
                     </div>
                     <label class="inline-flex items-center gap-3 min-h-[44px] text-sm text-gray-700 cursor-pointer dark:text-gray-300">
@@ -564,17 +568,20 @@
                                class="w-5 h-5 border-gray-300 rounded text-[#8B7355] focus:ring-[#8B7355] dark:border-gray-600 dark:bg-gray-700">
                         Earns commission
                     </label>
-                    <fieldset data-rest-set>
+                    <fieldset data-rest-set @class(['[&_label]:opacity-60 [&_label]:cursor-not-allowed' => $scheduleRestDays !== null])>
                         <legend class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Weekly rest days</legend>
-                        <div class="flex flex-wrap gap-2" id="pe_rest" data-old='@json($isOld ? (array) old('rest_days', []) : null)'>
+                        <div class="flex flex-wrap gap-2" id="pe_rest" data-old='@json($isOld ? (array) old('rest_days', []) : null)' data-schedule='@json($scheduleRestDays)'>
                             @foreach($dayNames as $d)
                                 <label class="inline-flex items-center gap-2 min-h-[44px] px-3 text-sm border border-gray-300 cursor-pointer rounded-xl dark:border-gray-600 dark:text-gray-300 has-[:checked]:border-[#8B7355] has-[:checked]:bg-[#8B7355]/10">
-                                    <input type="checkbox" name="rest_days[]" value="{{ $d }}" class="w-4 h-4 border-gray-300 rounded text-[#8B7355] focus:ring-[#8B7355] dark:border-gray-600 dark:bg-gray-700">
+                                    <input type="checkbox" name="rest_days[]" value="{{ $d }}" @disabled($scheduleRestDays !== null) class="w-4 h-4 border-gray-300 rounded text-[#8B7355] focus:ring-[#8B7355] dark:border-gray-600 dark:bg-gray-700">
                                     {{ substr($d, 0, 3) }}
                                 </label>
                             @endforeach
                         </div>
                         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400" data-rest-hint aria-live="polite">Daily-paid staff need 1 or 2 rest days a week.</p>
+                        @if($scheduleRestDays !== null)
+                            <p class="mt-1 text-xs text-blue-700 dark:text-blue-300"><i class="mr-1 fa-solid fa-circle-info" aria-hidden="true"></i>From the work schedule: {{ $scheduleRestDays ? implode(', ', $scheduleRestDays) : 'none' }}. Change rest days on the Staff page (Schedule).</p>
+                        @endif
                     </fieldset>
                     @if($eb->any())
                         <ul class="space-y-1 text-xs text-red-600 dark:text-red-400">@foreach($eb->all() as $m)<li>{{ $m }}</li>@endforeach</ul>
@@ -636,6 +643,7 @@
                         <div>
                             <label for="id_{{ $attr }}" class="{{ $labelClass }}">{{ $i['label'] }} number</label>
                             <input type="text" id="id_{{ $attr }}" name="{{ $attr }}" maxlength="20" inputmode="numeric" spellcheck="false" autocomplete="off"
+                                   data-guard="digits" data-digits="{{ implode(',', $idDigits[$attr] ?? [20]) }}"
                                    @if(isset($idHints[$attr])) aria-describedby="id_{{ $attr }}_hint" @endif
                                    class="{{ $inputClass }} font-mono"
                                    placeholder="{{ $i['state'] === 'set' ? 'On file: ' . $i['masked'] . ' — blank keeps it' : 'Not on file' }}">
@@ -678,8 +686,8 @@
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400"><span id="stop_label" class="font-medium text-gray-900 dark:text-white"></span> will not be paid or deducted after the date you pick.</p>
                     </div>
                     <div>
-                        <label for="stop_date" class="{{ $labelClass }}">Last day it applies</label>
-                        <input type="date" id="stop_date" name="end_date" required class="{{ $inputClass }}" value="{{ $isOld ? old('end_date') : '' }}">
+                        <label for="stop_date" class="{{ $labelClass }}">Last day it applies <x-required-mark /></label>
+                        <input type="date" min="{{ \App\Services\Payroll\Support\InputLimits::DATE_MIN }}" max="{{ \App\Services\Payroll\Support\InputLimits::DATE_MAX }}" id="stop_date" name="end_date" required class="{{ $inputClass }}" value="{{ $isOld ? old('end_date') : '' }}">
                         <p id="stop_lock" class="hidden mt-1 text-xs text-amber-700 dark:text-amber-300"></p>
                         @if($eb->any())<p class="{{ $errText }}">{{ $eb->first() }}</p>@endif
                     </div>
@@ -719,6 +727,9 @@
 (function () {
     'use strict';
 
+    // Staff scheduling Phase 4 (D3 B): rest days from the work schedule, or null.
+    const SCHEDULE_REST = @json($scheduleRestDays);
+
     // ── Profile forms: rate label + minimum-wage hint follow the pay basis ──
     function wireProfileForm(form) {
         const basis = form.querySelector('[data-basis]');
@@ -732,6 +743,8 @@
         // once 2 are ticked. Monthly-paid only needs at least one.
         function syncRest() {
             if (!restSet || !basis) return;
+            // Rest days come from the work schedule: keep the boxes read-only (Phase 4).
+            if (SCHEDULE_REST !== null) return;
             const boxes = Array.from(restSet.querySelectorAll('input[type="checkbox"]'));
             const n = boxes.filter(b => b.checked).length;
             const daily = basis.value !== 'monthly';
@@ -908,7 +921,10 @@
             document.getElementById('pe_to').value = d.effective_to || '';
             document.getElementById('pe_rate').value = d.base_rate;
         }
-        const rest = restoring && Array.isArray(oldRest) ? oldRest : (d.rest_days || []);
+        // With a work schedule the rest days come from it (staff scheduling Phase 4).
+        const scheduleRest = JSON.parse(restBox.dataset.schedule || 'null');
+        const rest = Array.isArray(scheduleRest) ? scheduleRest
+            : (restoring && Array.isArray(oldRest) ? oldRest : (d.rest_days || []));
         restBox.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = rest.includes(cb.value); });
         form._syncBasis();
         openModal('profileEditModal', '#pe_from');
@@ -976,6 +992,7 @@
 @endif
 }());
 </script>
+@include('hr.payroll.partials.input-guards')
 
 <style>
 @media (max-width: 767px) {

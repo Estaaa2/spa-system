@@ -15,6 +15,7 @@
         'neutral' => $btnBase . ' border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 '
                    . 'dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600',
         'warn'    => $btnBase . ' bg-amber-600 text-white hover:bg-amber-700',
+        'review'  => $btnBase . ' bg-amber-700 text-white hover:bg-amber-800',
         'remove'  => $btnBase . ' bg-red-700 text-white hover:bg-red-800',
     ];
     $inputClass = 'w-full min-h-[44px] px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900 '
@@ -99,6 +100,17 @@
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <p class="text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">My Attendance Today</p>
+                        @if($myShiftToday)
+                            <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                                <i class="mr-1 fa-solid fa-user-clock" aria-hidden="true"></i>
+                                @if($myShiftToday->isWorking())
+                                    Your shift today: <span class="font-medium text-gray-900 dark:text-white">{{ $myShiftToday->label() }}</span>
+                                    · clock in from {{ \Carbon\Carbon::parse($myShiftToday->start)->subMinutes(\App\Services\Attendance\ClockInRules::graceMinutes())->format('g:i A') }}
+                                @else
+                                    Today: <span class="font-medium text-gray-900 dark:text-white">{{ $myShiftToday->label() }}</span> — you're not scheduled.
+                                @endif
+                            </p>
+                        @endif
                         @if(!$myToday || !$myToday->time_in)
                             <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">Not clocked in yet</p>
                         @else
@@ -117,12 +129,10 @@
 
                     <div class="flex gap-2">
                         @if(!$myToday || !$myToday->time_in)
-                            <form method="POST" action="{{ route('attendance.clock-in') }}">
-                                @csrf
-                                <button type="submit" class="w-full {{ $btn['primary'] }} sm:w-auto">
-                                    <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Clock In
-                                </button>
-                            </form>
+                            {{-- Confirm first, every time (attendance-aware booking Phase 2, Q6 A). --}}
+                            <button type="button" class="w-full {{ $btn['primary'] }} sm:w-auto" onclick="openClockInModal()">
+                                <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Clock In
+                            </button>
                         @elseif(!$myToday->time_out)
                             {{-- Clocking out ends the day; only an attendance editor can undo it, so confirm first. --}}
                             <button type="button" class="w-full {{ $btn['remove'] }} sm:w-auto" onclick="openClockOutModal()">
@@ -135,6 +145,50 @@
                         @endif
                     </div>
                 </div>
+            </div>
+
+            {{-- My work schedule (staff scheduling Phase 2, Q7 A). Read-only; set on the Staff page. --}}
+            @php
+                $scheduleChip = [
+                    'working'  => 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+                    'rest_day' => 'bg-slate-100 text-slate-700 dark:bg-slate-900/40 dark:text-slate-300',
+                    'day_off'  => 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+                    'on_leave' => 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
+                    'closed'   => 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
+                ];
+            @endphp
+            <div class="{{ $card }}">
+                <div class="{{ $cardHead }}">
+                    <h2 class="text-base font-semibold text-gray-900 dark:text-white">My Work Schedule</h2>
+                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                        @if($myRestDays === null)
+                            No schedule set yet — you work the branch's opening hours on every open day.
+                        @else
+                            Rest days: {{ $myRestDays ? implode(', ', $myRestDays) : 'none' }}.
+                        @endif
+                        Your HR or manager sets this on the Staff page.
+                    </p>
+                </div>
+                <ul class="grid grid-cols-2 gap-2 p-4 sm:grid-cols-4 lg:grid-cols-7 sm:p-5">
+                    @foreach($myWeek as $day)
+                        <li class="p-2 border border-gray-200 rounded-xl dark:border-gray-700">
+                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                                {{ \Carbon\Carbon::parse($day->date)->isToday() ? 'Today' : \Carbon\Carbon::parse($day->date)->format('D, M j') }}
+                            </p>
+                            <p class="mt-1">
+                                <span class="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full {{ $scheduleChip[$day->status] ?? $scheduleChip['closed'] }}">
+                                    {{ $day->isWorking() ? 'Working' : $day->label() }}
+                                </span>
+                            </p>
+                            @if($day->isWorking())
+                                <p class="mt-1 text-xs text-gray-700 dark:text-gray-200">{{ $day->label() }}</p>
+                            @endif
+                            @if($day->source === \App\Services\Staff\ScheduledDay::SOURCE_OVERRIDE && $day->note)
+                                <p class="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{{ $day->note }}</p>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
             </div>
 
             {{-- My recent history --}}
@@ -209,6 +263,7 @@
                         <thead role="rowgroup" class="bg-gray-50 dark:bg-gray-900">
                             <tr role="row">
                                 <th role="columnheader" scope="col" class="{{ $th }}">Staff</th>
+                                <th role="columnheader" scope="col" class="{{ $th }}">Schedule</th>
                                 <th role="columnheader" scope="col" class="{{ $th }}">Status</th>
                                 <th role="columnheader" scope="col" class="{{ $th }}">Time In</th>
                                 <th role="columnheader" scope="col" class="{{ $th }}">Time Out</th>
@@ -221,6 +276,9 @@
                                 @php
                                     $record = $staff->attendance->first();
                                     $roleName = $staff->user?->getRoleNames()->first();
+                                    // Clock-in guard (Nov 16): self clock-in 30+ min after shift start.
+                                    $reviewMins = \App\Services\Attendance\LateClockInReview::minutesLate($record, $scheduledByStaff[$staff->id] ?? null);
+                                    $wasCorrected = $record && $record->source === 'manual' && str_starts_with((string) $record->remarks, 'System clock-in');
                                     $recordRow = [
                                         'staff_id'   => $staff->id,
                                         'name'       => $staff->user->name ?? '',
@@ -230,12 +288,29 @@
                                         'time_in'    => $record?->time_in ? \Carbon\Carbon::parse($record->time_in)->format('H:i') : '',
                                         'time_out'   => $record?->time_out ? \Carbon\Carbon::parse($record->time_out)->format('H:i') : '',
                                         'remarks'    => $record->remarks ?? '',
+                                        'source'     => $record->source ?? null,
+                                        'review'     => $reviewMins ? [
+                                            'duration'    => \App\Services\Attendance\ClockInRules::duration($reviewMins),
+                                            'time_in'     => \Carbon\Carbon::parse($record->time_in)->format('g:i A'),
+                                            'shift_start' => \Carbon\Carbon::parse($scheduledByStaff[$staff->id]->start)->format('g:i A'),
+                                        ] : null,
                                     ];
                                 @endphp
                                 <tr role="row">
                                     <td role="cell" data-label="Staff" class="px-6 py-4">
                                         <p class="text-sm font-medium text-gray-900 dark:text-white">{{ $staff->user->name ?? '—' }}</p>
                                         <p class="text-xs text-gray-500 dark:text-gray-400">{{ \App\Services\Payroll\PayrollPermissions::roleLabel($roleName) }}</p>
+                                    </td>
+                                    @php($sched = $scheduledByStaff[$staff->id] ?? null)
+                                    <td role="cell" data-label="Schedule" class="px-6 py-4 text-sm text-gray-700 dark:text-gray-300">
+                                        @if($sched)
+                                            {{ $sched->isWorking() ? $sched->label() : ($sched->status === 'day_off' && $sched->kind !== 'swap' ? 'Day off (unpaid)' : $sched->label()) }}
+                                            @if($sched->source === 'override')
+                                                <span class="block text-xs text-gray-500 dark:text-gray-400">One-off change</span>
+                                            @endif
+                                        @else
+                                            —
+                                        @endif
                                     </td>
                                     <td role="cell" data-label="Status" class="px-6 py-4">
                                         @if($record)
@@ -245,8 +320,13 @@
                                             @if($isAutoFlag($record))
                                                 <p class="mt-1 text-xs text-amber-700 dark:text-amber-300"><i class="mr-1 fa-solid fa-triangle-exclamation" aria-hidden="true"></i>{{ $record->remarks }}</p>
                                             @endif
+                                            @if($reviewMins)
+                                                <p class="mt-1 text-xs text-amber-700 dark:text-amber-300"><i class="mr-1 fa-solid fa-user-clock" aria-hidden="true"></i>Clocked in {{ $recordRow['review']['duration'] }} after shift start: late or forgot?</p>
+                                            @elseif($wasCorrected)
+                                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Reviewed: time corrected (system clock-in kept in remarks)</p>
+                                            @endif
                                         @else
-                                            <span class="text-xs italic text-gray-500 dark:text-gray-400">No record</span>
+                                            <span class="text-xs italic text-gray-500 dark:text-gray-400">{{ $sched && ! $sched->isWorking() ? 'Not scheduled' : 'No record' }}</span>
                                         @endif
                                     </td>
                                     <td role="cell" data-label="Time In" class="px-6 py-4 text-sm text-gray-700 dark:text-gray-300">
@@ -263,16 +343,20 @@
                                     </td>
                                     @if($canEditRoster)
                                         <td role="cell" data-label="Actions" class="px-6 py-4 rt-actions">
-                                            <button type="button" class="{{ $btn['edit'] }}" onclick="openRecordModal(this)"
+                                            <button type="button" class="{{ $reviewMins ? $btn['review'] : $btn['edit'] }}" onclick="openRecordModal(this)"
                                                 data-record='@json($recordRow)'>
-                                                <i class="text-xs fa-solid fa-pen" aria-hidden="true"></i><span>{{ $record ? 'Edit' : 'Record' }}</span>
+                                                @if($reviewMins)
+                                                    <i class="text-xs fa-solid fa-user-clock" aria-hidden="true"></i><span>Review</span>
+                                                @else
+                                                    <i class="text-xs fa-solid fa-pen" aria-hidden="true"></i><span>{{ $record ? 'Edit' : 'Record' }}</span>
+                                                @endif
                                             </button>
                                         </td>
                                     @endif
                                 </tr>
                             @empty
                                 <tr role="row">
-                                    <td role="cell" colspan="{{ $canEditRoster ? 6 : 5 }}" class="px-6 py-12 text-sm text-center text-gray-500 rt-empty dark:text-gray-400">
+                                    <td role="cell" colspan="{{ $canEditRoster ? 7 : 6 }}" class="px-6 py-12 text-sm text-center text-gray-500 rt-empty dark:text-gray-400">
                                         <div class="flex flex-col items-center justify-center">
                                             <i class="mb-3 text-4xl text-gray-400 fa-solid fa-user-group" aria-hidden="true"></i>
                                             <p>No active staff found for this branch.</p>
@@ -345,6 +429,46 @@
 </div>
 
 {{-- ═══════════════════════════════════════════════════
+     CLOCK IN CONFIRMATION (attendance-aware booking Phase 2, D9 / Q6 A)
+     Filled from attendance.clock-preview when opened; the submit re-checks.
+     ═══════════════════════════════════════════════════ --}}
+@if($myStaff && (!$myToday || !$myToday->time_in))
+<div id="clockInModal" class="fixed inset-0 z-50 hidden overflow-y-auto overscroll-contain bg-black/50">
+    <div class="flex items-start justify-center min-h-full p-4 sm:items-center">
+        <div role="dialog" aria-modal="true" aria-labelledby="clockInTitle" class="w-full max-w-md bg-white shadow-xl rounded-2xl dark:bg-gray-800">
+            <form method="POST" action="{{ route('attendance.clock-in') }}">
+                @csrf
+                <div class="flex items-start justify-between gap-3 {{ $cardHead }}">
+                    <h2 id="clockInTitle" class="text-lg font-semibold text-gray-900 dark:text-white">Clock in now?</h2>
+                    <button type="button" onclick="closeModal('clockInModal')" aria-label="Close dialog" class="{{ $closeBtn }}">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div class="px-4 py-6 space-y-3 text-sm text-gray-700 sm:px-6 dark:text-gray-300" aria-live="polite">
+                    <p id="clockIn_loading" class="text-gray-500 dark:text-gray-400">Checking your shift…</p>
+                    <p id="clockIn_refusal" class="hidden p-3 text-sm rounded-xl text-amber-800 bg-amber-50 ring-1 ring-amber-200 dark:bg-amber-900/10 dark:text-amber-300 dark:ring-amber-800"></p>
+                    <div id="clockIn_body" class="hidden space-y-3">
+                        <p>Your time in will be recorded as <strong id="clockIn_time"></strong>.</p>
+                        <p id="clockIn_shift" class="text-gray-500 dark:text-gray-400"></p>
+                        <p id="clockIn_timing" class="hidden"></p>
+                        <div>
+                            <p class="font-medium text-gray-900 dark:text-white">Your bookings today</p>
+                            <ul id="clockIn_bookings" class="mt-1 space-y-1"></ul>
+                        </div>
+                        <p class="text-gray-500 dark:text-gray-400">Only a manager or HR can change your time in afterwards.</p>
+                    </div>
+                </div>
+                <div class="flex flex-col-reverse gap-2 px-4 py-4 border-t border-gray-200 sm:flex-row sm:justify-end sm:px-6 dark:border-gray-700">
+                    <button type="button" class="{{ $btn['neutral'] }}" onclick="closeModal('clockInModal')">Cancel</button>
+                    <button type="submit" id="clockIn_submit" class="{{ $btn['primary'] }}" disabled><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Clock In</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endif
+
+{{-- ═══════════════════════════════════════════════════
      CLOCK OUT CONFIRMATION
      ═══════════════════════════════════════════════════ --}}
 @if($myStaff && $myToday && $myToday->time_in && !$myToday->time_out)
@@ -359,13 +483,30 @@
                         <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                     </button>
                 </div>
-                <div class="px-4 py-6 space-y-2 text-sm text-gray-700 sm:px-6 dark:text-gray-300">
+                <div class="px-4 py-6 space-y-3 text-sm text-gray-700 sm:px-6 dark:text-gray-300" aria-live="polite">
                     <p>Your time out will be recorded as <strong id="clockOutTime"></strong>.</p>
+                    {{-- Phase 2 (D9): filled from attendance.clock-preview when opened. --}}
+                    <p id="clockOut_refusal" class="hidden p-3 text-sm rounded-xl text-amber-800 bg-amber-50 ring-1 ring-amber-200 dark:bg-amber-900/10 dark:text-amber-300 dark:ring-amber-800"></p>
+                    <p id="clockOut_shift" class="hidden text-gray-500 dark:text-gray-400"></p>
+                    <p id="clockOut_timing" class="hidden"></p>
+                    <div id="clockOut_reasonWrap" class="hidden">
+                        <label for="clockOut_reason" class="{{ $labelClass }}">Why are you leaving early? <span class="text-red-600" aria-hidden="true">*</span></label>
+                        <textarea id="clockOut_reason" name="reason" rows="2" maxlength="255" disabled class="{{ $inputClass }}"></textarea>
+                        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Saved in your attendance remarks.</p>
+                    </div>
+                    <div id="clockOut_flagWrap" class="hidden p-3 text-sm rounded-xl text-amber-800 bg-amber-50 ring-1 ring-amber-200 dark:bg-amber-900/10 dark:text-amber-300 dark:ring-amber-800">
+                        <p class="font-medium"><i class="mr-1 fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span id="clockOut_flagTitle"></span></p>
+                        <ul id="clockOut_flag" class="mt-1 space-y-1"></ul>
+                    </div>
+                    <div id="clockOut_openWrap" class="hidden p-3 text-sm text-gray-700 rounded-xl bg-gray-50 ring-1 ring-gray-200 dark:bg-gray-700/40 dark:text-gray-200 dark:ring-gray-700">
+                        <p class="font-medium"><i class="mr-1 fa-solid fa-circle-info" aria-hidden="true"></i><span id="clockOut_openTitle"></span></p>
+                        <ul id="clockOut_open" class="mt-1 space-y-1"></ul>
+                    </div>
                     <p class="text-gray-500 dark:text-gray-400">This ends your day. Only a manager or HR can change it afterwards.</p>
                 </div>
                 <div class="flex flex-col-reverse gap-2 px-4 py-4 border-t border-gray-200 sm:flex-row sm:justify-end sm:px-6 dark:border-gray-700">
                     <button type="button" class="{{ $btn['neutral'] }}" onclick="closeModal('clockOutModal')">Cancel</button>
-                    <button type="submit" class="{{ $btn['remove'] }}"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Clock Out</button>
+                    <button type="submit" id="clockOut_submit" class="{{ $btn['remove'] }}"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> <span id="clockOut_submitLabel">Clock Out</span></button>
                 </div>
             </form>
         </div>
@@ -393,6 +534,11 @@
                     </button>
                 </div>
                 <div class="px-4 py-6 space-y-4 sm:px-6">
+                    {{-- Clock-in guard (Nov 16): late self clock-in to review. Filled by openRecordModal(). --}}
+                    <div id="record_review" role="status" class="hidden p-3 text-sm rounded-xl text-amber-800 bg-amber-50 ring-1 ring-amber-200 dark:bg-amber-900/10 dark:text-amber-300 dark:ring-amber-800">
+                        <p class="font-semibold"><i class="mr-1 fa-solid fa-user-clock" aria-hidden="true"></i><span id="record_review_title"></span></p>
+                        <p class="mt-1">If they arrived earlier and forgot to clock in, change Time in and say why in Remarks. If they really came late, save it as it is.</p>
+                    </div>
                     <div>
                         <label for="record_status" class="{{ $labelClass }}">Status</label>
                         <select name="status" id="record_status" class="{{ $inputClass }}" onchange="syncRecordTimes()">
@@ -405,6 +551,7 @@
                         <div>
                             <label for="record_time_in" class="{{ $labelClass }}">Time in</label>
                             <input type="time" name="time_in" id="record_time_in" class="{{ $inputClass }}">
+                            <p id="record_system_in" class="hidden mt-1 text-xs text-gray-500 dark:text-gray-400"></p>
                         </div>
                         <div>
                             <label for="record_time_out" class="{{ $labelClass }}">Time out</label>
@@ -412,14 +559,33 @@
                         </div>
                     </div>
                     <p id="record_times_note" class="hidden text-xs text-gray-500 dark:text-gray-400">No clock times for an absent or on-leave day.</p>
+                    {{-- What this record means (Phase 2, D9): shift, early / late, bookings
+                         handed off. Refreshed from attendance.record-preview as you type. --}}
+                    <div id="record_preview" class="hidden space-y-2 text-sm" aria-live="polite">
+                        <p id="record_pv_shift" class="text-gray-500 dark:text-gray-400"></p>
+                        <p id="record_pv_in" class="hidden"></p>
+                        <p id="record_pv_out" class="hidden"></p>
+                        <div id="record_pv_flagWrap" class="hidden p-3 text-sm rounded-xl text-amber-800 bg-amber-50 ring-1 ring-amber-200 dark:bg-amber-900/10 dark:text-amber-300 dark:ring-amber-800">
+                            <p class="font-medium"><i class="mr-1 fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span id="record_pv_flagTitle"></span></p>
+                            <ul id="record_pv_flag" class="mt-1 space-y-1"></ul>
+                        </div>
+                        <div id="record_pv_openWrap" class="hidden p-3 text-sm text-gray-700 rounded-xl bg-gray-50 ring-1 ring-gray-200 dark:bg-gray-700/40 dark:text-gray-200 dark:ring-gray-700">
+                            <p class="font-medium"><i class="mr-1 fa-solid fa-circle-info" aria-hidden="true"></i><span id="record_pv_openTitle"></span></p>
+                            <ul id="record_pv_open" class="mt-1 space-y-1"></ul>
+                        </div>
+                    </div>
                     <div>
-                        <label for="record_remarks" class="{{ $labelClass }}">Remarks <span class="font-normal text-gray-500">(optional)</span></label>
-                        <input type="text" name="remarks" id="record_remarks" maxlength="500" class="{{ $inputClass }}">
+                        <label for="record_remarks" class="{{ $labelClass }}">Remarks
+                            <span id="record_remarks_optional" class="font-normal text-gray-500">(optional)</span>
+                            <span id="record_remarks_required" class="hidden"><span class="text-red-600 dark:text-red-400" aria-hidden="true">*</span> <span class="font-normal text-gray-500">(required when a clock time changes)</span></span>
+                        </label>
+                        <input type="text" name="remarks" id="record_remarks" maxlength="400" class="{{ $inputClass }}">
+                        <p id="record_remarks_note" class="hidden mt-1 text-xs text-gray-500 dark:text-gray-400"></p>
                     </div>
                 </div>
                 <div class="flex flex-col-reverse gap-2 px-4 py-4 border-t border-gray-200 sm:flex-row sm:justify-end sm:px-6 dark:border-gray-700">
                     <button type="button" class="{{ $btn['neutral'] }}" onclick="closeModal('recordAttendanceModal')">Cancel</button>
-                    <button type="submit" class="{{ $btn['primary'] }}"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
+                    <button type="submit" class="{{ $btn['primary'] }}"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> <span id="record_submitLabel">Save</span></button>
                 </div>
             </form>
         </div>
@@ -451,17 +617,17 @@
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label for="leave_start_date" class="{{ $labelClass }}">Start date</label>
+                        <label for="leave_start_date" class="{{ $labelClass }}">Start date <x-required-mark /></label>
                         <input type="date" id="leave_start_date" required min="{{ $today->toDateString() }}" max="{{ $leaveMax }}" class="{{ $inputClass }}">
                     </div>
                     <div>
-                        <label for="leave_end_date" class="{{ $labelClass }}">End date</label>
+                        <label for="leave_end_date" class="{{ $labelClass }}">End date <x-required-mark /></label>
                         <input type="date" id="leave_end_date" required min="{{ $today->toDateString() }}" max="{{ $leaveMax }}" class="{{ $inputClass }}">
                     </div>
                 </div>
                 <p class="-mt-2 text-xs text-gray-500 dark:text-gray-400">From today up to {{ \Carbon\Carbon::parse($leaveMax)->format('M j, Y') }}.</p>
                 <div>
-                    <label for="leave_reason" class="{{ $labelClass }}">Reason <span class="text-red-600" aria-hidden="true">*</span></label>
+                    <label for="leave_reason" class="{{ $labelClass }}">Reason <x-required-mark /></label>
                     <textarea id="leave_reason" rows="3" minlength="10" maxlength="1000" required class="{{ $inputClass }} resize-none" aria-describedby="leave_reason_hint"></textarea>
                     <p id="leave_reason_hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">At least 10 characters.</p>
                 </div>
@@ -552,7 +718,7 @@
                 </button>
             </div>
             <div class="px-4 py-6 sm:px-6">
-                <label for="leave_reject_reason" class="{{ $labelClass }}">Reason <span class="text-red-600" aria-hidden="true">*</span></label>
+                <label for="leave_reject_reason" class="{{ $labelClass }}">Reason <x-required-mark /></label>
                 <textarea id="leave_reject_reason" rows="3" minlength="5" maxlength="500" required class="{{ $inputClass }} resize-none" aria-describedby="leave_reject_hint"></textarea>
                 <p id="leave_reject_hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">At least 5 characters. The staff member sees this reason.</p>
                 <p id="leaveRejectError" role="alert" class="hidden mt-2 text-sm text-red-700 dark:text-red-300"></p>
@@ -600,7 +766,7 @@ function attendancePage(initial) {
     const FALLBACK     = @json($fallbackBadge);
 
     // ── Shared modal behaviour (same contract as the payroll pages) ──────
-    const MODAL_IDS = ['clockOutModal', 'recordAttendanceModal', 'requestLeaveModal', 'leaveReviewModal', 'leaveRejectReasonModal'];
+    const MODAL_IDS = ['clockInModal', 'clockOutModal', 'recordAttendanceModal', 'requestLeaveModal', 'leaveReviewModal', 'leaveRejectReasonModal'];
     const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const returnFocus = {};
     let currentLeaveReview = null;
@@ -647,11 +813,131 @@ function attendancePage(initial) {
         if (m) m.addEventListener('click', e => { if (e.target === m) closeModal(id); });
     });
 
+    // ── Clock-in / clock-out previews (attendance-aware booking Phase 2, D9) ──
+    // Display only: the server re-checks everything on submit. If the preview
+    // can't load, the person can still go ahead.
+    const TIMING_CLASS = {
+        on_time: 'text-emerald-700 dark:text-emerald-400',
+        late: 'text-amber-700 dark:text-amber-300 font-medium',
+        early: 'text-amber-700 dark:text-amber-300 font-medium',
+        after_shift: 'text-gray-700 dark:text-gray-300',
+    };
+    const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+    function show(id, on) { el(id)?.classList.toggle('hidden', !on); }
+    function setTiming(id, timing, prefix) {
+        const p = el(id);
+        if (!p) return;
+        p.className = timing ? (TIMING_CLASS[timing.kind] || '') : 'hidden';
+        p.textContent = timing ? (prefix || '') + timing.label : '';
+    }
+    function fillBookings(listId, rows, opts = {}) {
+        const ul = el(listId);
+        if (!ul) return;
+        ul.replaceChildren();
+        if (!rows.length && opts.empty) {
+            const li = document.createElement('li');
+            li.className = 'text-gray-500 dark:text-gray-400';
+            li.textContent = opts.empty;
+            ul.appendChild(li);
+            return;
+        }
+        rows.slice(0, 5).forEach(b => {
+            const li = document.createElement('li');
+            li.textContent = b.time_label + ' · ' + b.treatment + ' · ' + b.customer
+                + (b.service_type === 'in_home' ? ' (Home service)' : '');
+            if (opts.markWaiting && b.waiting) {
+                li.className = 'text-amber-700 dark:text-amber-300';
+                li.textContent += ' — already waiting';
+            }
+            ul.appendChild(li);
+        });
+        if (rows.length > 5) {
+            const li = document.createElement('li');
+            li.className = 'text-gray-500 dark:text-gray-400';
+            li.textContent = '+' + (rows.length - 5) + ' more';
+            ul.appendChild(li);
+        }
+    }
+    async function getJson(url) {
+        const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('preview ' + res.status);
+        return res.json();
+    }
+    const PREVIEW_URL = @json(route('attendance.clock-preview'));
+    const PREVIEW_FAILED = "Couldn't load the details. You can still continue; the system checks again when you confirm.";
+
+    // ── Clock in ─────────────────────────────────────────────────────────
+    window.openClockInModal = async function () {
+        show('clockIn_loading', true); show('clockIn_body', false); show('clockIn_refusal', false);
+        el('clockIn_submit').disabled = true;
+        openModal('clockInModal', 'button[type="button"]');
+        try {
+            const p = await getJson(PREVIEW_URL + '?action=in');
+            show('clockIn_loading', false);
+            if (!p.allowed) {
+                el('clockIn_refusal').textContent = p.refusal;
+                show('clockIn_refusal', true);
+                return;   // Clock In stays disabled: the server would refuse it too.
+            }
+            el('clockIn_time').textContent = p.time_label;
+            el('clockIn_shift').textContent = p.shift.working ? "Today's shift: " + p.shift.label + '.' : '';
+            setTiming('clockIn_timing', p.timing && p.timing.kind === 'late'
+                ? { kind: 'late', label: "You'll be marked late: " + p.timing.label.charAt(0).toLowerCase() + p.timing.label.slice(1) + '.' }
+                : p.timing);
+            fillBookings('clockIn_bookings', p.bookings_today, { empty: 'No bookings assigned to you today.', markWaiting: true });
+            show('clockIn_body', true);
+            el('clockIn_submit').disabled = false;
+            el('clockIn_submit').focus();
+        } catch (e) {
+            show('clockIn_loading', false);
+            el('clockIn_refusal').textContent = PREVIEW_FAILED;
+            show('clockIn_refusal', true);
+            el('clockIn_submit').disabled = false;
+        }
+    };
+
     // ── Clock out ────────────────────────────────────────────────────────
-    window.openClockOutModal = function () {
+    window.openClockOutModal = async function () {
         const t = el('clockOutTime');
         if (t) t.textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        ['clockOut_refusal', 'clockOut_shift', 'clockOut_timing', 'clockOut_reasonWrap', 'clockOut_flagWrap', 'clockOut_openWrap'].forEach(id => show(id, false));
+        const reason = el('clockOut_reason');
+        reason.value = ''; reason.required = false; reason.disabled = true;
+        el('clockOut_submitLabel').textContent = 'Clock Out';
         openModal('clockOutModal', 'button[type="submit"]');
+        try {
+            const p = await getJson(PREVIEW_URL + '?action=out');
+            if (!p.allowed) {
+                el('clockOut_refusal').textContent = p.refusal;
+                show('clockOut_refusal', true);
+                return;
+            }
+            if (t) t.textContent = p.time_label;
+            if (p.shift.working) { el('clockOut_shift').textContent = "Today's shift: " + p.shift.label + '.'; show('clockOut_shift', true); }
+            setTiming('clockOut_timing', p.timing);
+            if (p.reason_required) {
+                show('clockOut_reasonWrap', true);
+                reason.disabled = false; reason.required = true;
+                reason.focus();
+            }
+            if (p.to_flag.length) {
+                el('clockOut_flagTitle').textContent = plural(p.to_flag.length, 'booking', 'bookings') + ' left today will be sent to the front desk for reassignment:';
+                fillBookings('clockOut_flag', p.to_flag);
+                show('clockOut_flagWrap', true);
+                el('clockOut_submitLabel').textContent = 'Clock Out & hand off ' + plural(p.to_flag.length, 'booking', 'bookings');
+            }
+            if (p.still_open.length) {
+                el('clockOut_openTitle').textContent = 'Still open (' + p.still_open.length + '): ask the front desk to check ' + (p.still_open.length === 1 ? 'it' : 'them') + ' out.';
+                fillBookings('clockOut_open', p.still_open);
+                show('clockOut_openWrap', true);
+            }
+        } catch (e) {
+            el('clockOut_refusal').textContent = PREVIEW_FAILED;
+            show('clockOut_refusal', true);
+            // The server still asks for a reason if it's an early clock-out.
+            show('clockOut_reasonWrap', true);
+            reason.disabled = false;
+        }
     };
 
     // ── Record / correct attendance ──────────────────────────────────────
@@ -663,9 +949,85 @@ function attendancePage(initial) {
         el('record_times_note').classList.toggle('hidden', !noTimes);
         el('record_time_in').disabled = noTimes;
         el('record_time_out').disabled = noTimes;
+        window.refreshRecordPreview();
     };
+
+    // Live warnings for the manual record (Phase 2, D9). Debounced; the latest
+    // request wins so a slow answer can't overwrite a newer one.
+    let recordPreviewTimer = null, recordPreviewSeq = 0, recordStaffId = null;
+    window.refreshRecordPreview = function () {
+        clearTimeout(recordPreviewTimer);
+        recordPreviewTimer = setTimeout(loadRecordPreview, 250);
+    };
+    async function loadRecordPreview() {
+        if (!recordStaffId) return;
+        const seq = ++recordPreviewSeq;
+        const status = el('record_status').value;
+        const noTimes = ['absent', 'on_leave'].includes(status);
+        const q = new URLSearchParams({ date: el('record_date').value, status });
+        if (!noTimes && el('record_time_in').value) q.set('time_in', el('record_time_in').value);
+        if (!noTimes && el('record_time_out').value) q.set('time_out', el('record_time_out').value);
+        try {
+            const p = await getJson(@json(url('/attendance')) + '/' + encodeURIComponent(recordStaffId) + '/record-preview?' + q);
+            if (seq !== recordPreviewSeq) return;
+            el('record_pv_shift').textContent = p.shift.working ? 'Shift that day: ' + p.shift.label + '.' : 'That day: ' + p.shift.label + ' (not scheduled).';
+            setTiming('record_pv_in', p.time_in, 'Time in: ');
+            setTiming('record_pv_out', p.time_out, 'Time out: ');
+            const name = el('record_staff_name').textContent || 'This person';
+            el('record_pv_flagTitle').textContent = name + "'s " + plural(p.to_flag.length, 'booking', 'bookings') + ' left today will be sent for reassignment:';
+            fillBookings('record_pv_flag', p.to_flag);
+            show('record_pv_flagWrap', p.to_flag.length > 0);
+            el('record_pv_openTitle').textContent = 'Still open (' + p.still_open.length + '): check ' + (p.still_open.length === 1 ? 'it' : 'them') + ' out on Appointments.';
+            fillBookings('record_pv_open', p.still_open);
+            show('record_pv_openWrap', p.still_open.length > 0);
+            el('record_submitLabel').textContent = p.to_flag.length ? 'Save & flag ' + plural(p.to_flag.length, 'booking', 'bookings') : 'Save';
+            show('record_preview', true);
+        } catch (e) {
+            if (seq === recordPreviewSeq) show('record_preview', false);   // the save still re-checks everything
+        }
+    }
+    ['record_time_in', 'record_time_out'].forEach(id => el(id)?.addEventListener('change', () => window.refreshRecordPreview()));
+
+    // Clock-in guard (Nov 16): changing a self clock-in's time needs a remark;
+    // the server keeps the system time in front of it. Client hint only.
+    let recordOriginal = null;
+    const to12h = hm => {
+        if (!hm) return '';
+        const [h, m] = hm.split(':').map(Number);
+        return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM');
+    };
+    function syncRemarksRule() {
+        const remarks = el('record_remarks');
+        if (!remarks) return;
+        const o = recordOriginal;
+        const noTimes = ['absent', 'on_leave'].includes(el('record_status').value);
+        const inChanged = !!(o && o.time_in && (noTimes || el('record_time_in').value !== o.time_in));
+        const outChanged = !!(o && o.time_out && (noTimes || el('record_time_out').value !== o.time_out));
+        const required = inChanged || outChanged;
+        remarks.required = required;
+        show('record_remarks_optional', !required);
+        show('record_remarks_required', required);
+        const notes = [];
+        if (inChanged) notes.push('System clock-in ' + to12h(o.time_in));
+        if (outChanged) notes.push('system clock-out ' + to12h(o.time_out));
+        el('record_remarks_note').textContent = required
+            ? 'Saved as: "' + notes.join(', ').replace(/^s/, 'S') + ' | ' + (remarks.value.trim() || '…') + '"' : '';
+        show('record_remarks_note', required);
+    }
+    ['record_time_in', 'record_time_out', 'record_status'].forEach(id => el(id)?.addEventListener('change', syncRemarksRule));
+    el('record_remarks')?.addEventListener('input', syncRemarksRule);
+
     window.openRecordModal = function (btn) {
         const d = JSON.parse(btn.getAttribute('data-record') || '{}');
+        recordOriginal = d.source === 'self' ? { time_in: d.time_in || '', time_out: d.time_out || '' } : null;
+        el('recordTitle').textContent = d.review ? 'Review Clock-in' : 'Record Attendance';
+        el('record_review_title').textContent = d.review
+            ? (d.name || 'This person') + ' clocked in at ' + d.review.time_in + ', ' + d.review.duration
+              + ' after the ' + d.review.shift_start + ' shift start.'
+            : '';
+        show('record_review', !!d.review);
+        el('record_system_in').textContent = recordOriginal && recordOriginal.time_in ? 'System clock-in: ' + to12h(recordOriginal.time_in) : '';
+        show('record_system_in', !!(recordOriginal && recordOriginal.time_in));
         el('record_staff_name').textContent = d.name || '';
         el('record_date_label').textContent = d.date_label || d.date || '';
         el('record_date').value = d.date || '';
@@ -674,7 +1036,11 @@ function attendancePage(initial) {
         el('record_time_out').value = d.time_out || '';
         el('record_remarks').value = d.remarks || '';
         el('recordAttendanceForm').action = @json(url('/attendance')) + '/' + encodeURIComponent(d.staff_id) + '/record';
+        recordStaffId = d.staff_id;
+        el('record_submitLabel').textContent = 'Save';
+        show('record_preview', false);
         window.syncRecordTimes();
+        syncRemarksRule();
         openModal('recordAttendanceModal', '#record_status');
     };
 
@@ -943,6 +1309,19 @@ function attendancePage(initial) {
 
     loadMyLeaveRequests();
     setInterval(loadMyLeaveRequests, 30000);
+
+    // The Dashboard's Clock In / Clock Out buttons land here with ?clock=in|out
+    // (help guides Phase 2), so the same confirmation runs everywhere. Opens only
+    // when this page shows that button (not already clocked in / out).
+    (function () {
+        const want = new URLSearchParams(location.search).get('clock');
+        if (want !== 'in' && want !== 'out') return;
+        history.replaceState(null, '', location.pathname + location.hash);
+        const fn = want === 'in' ? 'openClockInModal' : 'openClockOutModal';
+        if (document.querySelector('[onclick="' + fn + '()"]') && typeof window[fn] === 'function') {
+            window[fn]();
+        }
+    })();
 })();
 </script>
 @endsection
